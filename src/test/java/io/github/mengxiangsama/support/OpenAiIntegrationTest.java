@@ -1,0 +1,157 @@
+package io.github.mengxiangsama.support;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@DirtiesContext
+class OpenAiIntegrationTest {
+
+    private static final String QUESTION = "鞋小了，能寄回去吗？";
+    private static final String REWRITE = "鞋类尺码偏小 退货申请时限与寄回流程";
+    private static final String POLICY = "签收后 7 天内";
+    private static final String UNKNOWN = "你们能代订酒店吗？";
+    private static final String ANSWER = "请在签收后 7 天内从订单页面申请退货。";
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final List<String> calls = new CopyOnWriteArrayList<>();
+    private static HttpServer provider;
+
+    @DynamicPropertySource
+    static void startProvider(DynamicPropertyRegistry properties) throws IOException {
+        provider = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        provider.createContext("/v1/embeddings", OpenAiIntegrationTest::embed);
+        provider.createContext("/v1/chat/completions", OpenAiIntegrationTest::chat);
+        provider.start();
+        properties.add("support.mode", () -> "openai");
+        String localToken = UUID.randomUUID().toString();
+        properties.add("support.api-key", () -> localToken);
+        properties.add("support.threshold", () -> "0.45");
+        properties.add("support.top-k", () -> "3");
+        properties.add("support.base-url", () -> "http://127.0.0.1:" + provider.getAddress().getPort() + "/v1");
+    }
+
+    @AfterAll
+    static void stopProvider() {
+        if (provider != null) {
+            provider.stop(0);
+        }
+    }
+
+    @BeforeEach
+    void isolateQuestion() {
+        calls.clear();
+    }
+
+    private static JsonNode ask(int port, String question) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/ask"))
+                .header("Content-Type", "application/json")
+                .timeout(Duration.ofSeconds(15))
+                .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(Map.of("question", question))))
+                .build();
+        try (var client = HttpClient.newHttpClient()) {
+            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+            return JSON.readTree(response.body());
+        }
+    }
+
+    @Test
+    void retrievesWithModelRewriteAndAnswersOriginalQuestion(@LocalServerPort int port) throws Exception {
+        JsonNode result = ask(port, QUESTION);
+        assertThat(calls).satisfiesExactly(
+                rewrite -> assertThat(rewrite).contains(QUESTION).doesNotContain(POLICY),
+                search -> assertThat(search).isEqualTo(REWRITE),
+                generation -> assertThat(generation).contains(QUESTION, POLICY));
+        assertThat(result.path("mode").asString()).isEqualTo("openai");
+        assertThat(result.path("rewrittenQuery").asString()).isEqualTo(REWRITE);
+        assertThat(result.path("answer").asString()).isEqualTo(ANSWER);
+        assertThat(result.path("sources").size()).isOne();
+        assertThat(result.at("/sources/0/source").asString()).isEqualTo("returns.md");
+        assertThat(result.at("/sources/0/excerpt").asString()).contains(POLICY);
+    }
+
+    @Test
+    void missingEvidenceSkipsFinalChatCall(@LocalServerPort int port) throws Exception {
+        JsonNode result = ask(port, UNKNOWN);
+        assertThat(calls).satisfiesExactly(
+                rewrite -> assertThat(rewrite).contains(UNKNOWN),
+                search -> assertThat(search).isEqualTo("代订酒店"));
+        assertThat(result.path("answer").asString()).isEqualTo(SupportAgent.HANDOFF);
+        assertThat(result.path("sources").size()).isZero();
+    }
+
+    private static void chat(HttpExchange exchange) throws IOException {
+        var request = JSON.readTree(exchange.getRequestBody());
+        String messages = request.path("messages").toString();
+        calls.add(messages);
+        String content = messages.contains(POLICY) ? ANSWER : REWRITE;
+        if (messages.contains(UNKNOWN)) {
+            content = "代订酒店";
+        }
+        var message = Map.of("role", "assistant", "content", content);
+        var choice = Map.of("index", 0, "message", message, "finish_reason", "stop");
+        respond(exchange, Map.of("object", "chat.completion", "id", "chatcmpl-test", "created", 1,
+                "model", request.path("model"), "choices", List.of(choice),
+                "usage", Map.of("prompt_tokens", 1, "completion_tokens", 1, "total_tokens", 2)));
+    }
+
+    private static void embed(HttpExchange exchange) throws IOException {
+        var request = JSON.readTree(exchange.getRequestBody());
+        var data = new ArrayList<Map<String, Object>>();
+        for (var input : request.path("input")) {
+            String text = input.asString();
+            calls.add(text);
+            // Only the rewrite points in the same direction as the return policy.
+            boolean match = text.equals(REWRITE) || text.contains(POLICY);
+            float[] vector = match ? new float[]{1, 0} : new float[]{0, 1};
+            if (text.equals("代订酒店")) {
+                vector = new float[]{-1, 0};
+            }
+            Object value = vector;
+            if ("base64".equals(request.path("encoding_format").asString(""))) {
+                byte[] bytes = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+                        .putFloat(vector[0]).putFloat(vector[1]).array();
+                value = Base64.getEncoder().encodeToString(bytes);
+            }
+            data.add(Map.of("object", "embedding", "index", data.size(), "embedding", value));
+        }
+        respond(exchange, Map.of("object", "list", "model", request.path("model"), "data", data,
+                "usage", Map.of("prompt_tokens", 1, "total_tokens", 1)));
+    }
+
+    private static void respond(HttpExchange exchange, Object body) throws IOException {
+        try (exchange) {
+            byte[] bytes = JSON.writeValueAsBytes(body);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+        }
+    }
+}

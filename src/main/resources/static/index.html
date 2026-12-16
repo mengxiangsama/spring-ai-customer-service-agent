@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>知页 · 智能客服</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <div class="brand">
+        <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+          <rect width="32" height="32" rx="9" fill="#096b58"/>
+          <path d="M7 8q6 0 9 4 3-4 9-4v13q-6 0-9 4-3-4-9-4Z" fill="#c2f2cf"/>
+          <path d="M16 12q3-4 9-4v13q-6 0-9 4Z" fill="white"/>
+          <path d="M16 12v13" stroke="#096b58" stroke-width="1.6"/>
+        </svg>
+        知页 <span>智能客服</span>
+      </div>
+      <span id="mode">连接中</span>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="intro" aria-labelledby="title">
+      <div>
+        <div class="library">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 4v16M9 4v16M13 5l5-1 3 15-5 1z"/>
+          </svg>
+          购物帮助
+        </div>
+        <h1 id="title">你好，有什么可以帮你？</h1>
+        <p id="description">退换货、退款到账或修改地址，都可以问我。</p>
+      </div>
+      <svg class="art" viewBox="0 0 260 136" aria-hidden="true">
+        <circle cx="145" cy="68" r="63" fill="#def1e6"/>
+        <path d="M3 94c45 26 88-3 67-23C41 47 26 128 120 113s75-85 105-86"
+              stroke="#46987e" stroke-dasharray="4 5"/>
+        <path d="M200 20l52-13-21 40-8-18-23-9Z" fill="#65c8a5"/>
+        <path d="M252 7l-29 22-8 12-1-16Z" fill="#fff"/>
+        <path d="M89 44l52-24 52 24-52 24Z" fill="white"/>
+        <path d="M89 44l52 24v58L89 102Z" fill="#c2f2cf"/>
+        <path d="M193 44l-52 24v58l52-24Z" fill="#65c8a5"/>
+        <path d="M109 35l52 24v19l12-6V53l-52-24Z" fill="#f8d99a"/>
+        <path d="M101 77q14 25 30 14" stroke-width="3"/>
+        <path d="M124 88l8 2-2 8" stroke-width="3"/>
+        <path d="M71 24H55m8-8v16m154 61h15m-8-8v16" stroke="#46987e"/>
+      </svg>
+    </section>
+
+    <form id="ask">
+      <textarea id="question" rows="3" maxlength="500" aria-label="购物问题"
+                placeholder="说说你遇到的问题，请勿填写订单号、电话或地址…" required></textarea>
+      <div class="controls">
+        <span><span id="length">0 / 500</span><span class="keys">Enter 发送，Shift + Enter 换行</span></span>
+        <button id="submit" type="submit" disabled>
+          提问
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+        </button>
+        <button id="cancel" type="button" hidden>停止等待</button>
+      </div>
+    </form>
+    <div class="examples" aria-label="示例问题">
+      <button type="button">鞋子不合脚，怎么退？</button>
+      <button type="button">钱退到哪了，多久能到？</button>
+      <button type="button">还没发货，能换个收件地址吗？</button>
+    </div>
+
+    <p id="status" role="status"></p>
+    <article id="result" tabindex="-1" hidden>
+      <h2 id="heading"></h2>
+      <p id="answer"></p>
+      <details id="references">
+        <summary id="ref-title"></summary>
+        <div class="query">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+          </svg>
+          <span>改写后的检索词</span>
+          <strong id="rewrite"></strong>
+        </div>
+        <div id="sources"></div>
+      </details>
+    </article>
+    <footer>
+      <p>演示客服仅解答模拟店铺的规则问题，无法查询或操作真实订单。</p>
+      <p><span id="method"></span><span id="count"></span></p>
+    </footer>
+  </main>
+  <template id="citation">
+    <section>
+      <h3></h3>
+      <small></small>
+      <blockquote></blockquote>
+    </section>
+  </template>
+</body>
+</html>

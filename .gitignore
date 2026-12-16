@@ -1,0 +1,21 @@
+target/
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+.DS_Store
+*.log
+
+# Local credentials, configuration and data
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.jks
+application-local.*
+application-secret*.*
+config/
+data/

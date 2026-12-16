@@ -1,0 +1,121 @@
+package io.github.mengxiangsama.support;
+
+import java.net.CookieManager;
+import java.net.CookiePolicy;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "support.mode=demo", "support.top-k=3", "support.threshold=0.45"
+})
+class SessionApiTest {
+    @LocalServerPort int port;
+    private final JsonMapper json = JsonMapper.builder().build();
+
+    @Test
+    void clientsHaveSeparateHistoriesAndIndependentTickets() throws Exception {
+        try (var a = customer(); var b = customer()) {
+            ask(a, "鞋子不合脚，怎么退？");
+            var answer = ask(a, "那第八天呢？");
+            assertThat(answer.path("answer").asString()).contains("超过", "例外");
+            assertThat(ask(b, "那第八天呢？").path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            assertThat(ask(a, "找真人").path("status").asString()).isEqualTo("HANDOFF_REQUESTED");
+            String ticket = call(a, "desk", null, 200).at("/session/ticketId").asString();
+            var action = Map.of("action", "ACCEPT", "ticketId", ticket);
+            call(b, "desk/action", action, 409);
+            call(a, "desk/action", action, 200);
+            call(a, "desk/action", Map.of("action", "REPLY", "ticketId", ticket, "text", "请说明情况"), 200);
+            assertThat(call(a, "session", null, 200).toString()).contains("请说明情况");
+            assertThat(call(b, "session", null, 200).toString()).doesNotContain(ticket, "请说明情况");
+            call(a, "session/reset", Map.of(), 200);
+            assertThat(ask(a, "那第八天呢？").path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+        }
+    }
+
+    @Test
+    void realIdentifiersAreMaskedAndDemoOrdersAreReadOnly() throws Exception {
+        try (var a = customer()) {
+            String contact = "1" + "00".repeat(5);
+            String order = "XY" + "9876".repeat(3);
+            ask(a, "电话" + contact + " 订单号 " + order + "，地址是示例市测试路12号，怎么改？");
+            var session = call(a, "session", null, 200).toString();
+            assertThat(session).contains("[地址]", "[号码]", "[订单号]").doesNotContain(contact, order, "测试路");
+            assertThat(ask(a, "订单号DEMO-1001的物流").path("answer").asString()).contains("运输中");
+            assertThat(ask(a, "DEMO-1003订单状态").path("answer").asString()).doesNotContain("待付款");
+        }
+    }
+
+    @Test
+    void imageInputIsCheckedAndDemoNeverClaimsToSeeDamage() throws Exception {
+        try (var a = customer()) {
+            call(a, "ask", Map.of("question", "如图", "image", "data:image/png;base64,YWJj"), 400);
+            var reply = call(a, "ask", Map.of("question", "如图", "image", TestPhoto.png()), 200);
+            assertThat(reply.get("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            assertThat(reply.get("answer").asString()).contains("无法识别");
+            assertThat(call(a, "session", null, 200).toString()).doesNotContain("base64");
+        }
+    }
+
+    @Test
+    void approvedRulesAreLocalAndRemovable() throws Exception {
+        try (var a = customer(); var b = customer()) {
+            String q = "有礼盒包装吗？";
+            var draft = Map.of("action", "DRAFT", "question", q, "answer", "模拟店铺提供礼盒选项。");
+            String id = call(a, "desk/faq", draft, 200).at("/0/id").asString();
+            call(a, "desk/faq", draft, 409);
+            assertThat(ask(a, q).path("status").asString()).isEqualTo("INSUFFICIENT_EVIDENCE");
+            var publish = Map.of("action", "PUBLISH", "id", id);
+            call(b, "desk/faq", publish, 409);
+            call(a, "desk/faq", publish, 200);
+            call(a, "session/reset", Map.of(), 200);
+            assertThat(ask(a, q).path("answer").asString()).contains("礼盒选项");
+            assertThat(ask(b, q).path("status").asString()).isEqualTo("INSUFFICIENT_EVIDENCE");
+            call(a, "desk/faq", Map.of("action", "REMOVE", "id", id), 200);
+            assertThat(ask(a, q).path("status").asString()).isEqualTo("INSUFFICIENT_EVIDENCE");
+            call(a, "desk/faq", Map.of("action", "DRAFT", "question", "DEMO-1001 订单状态", "answer", "未知"), 400);
+        }
+    }
+
+    @Test
+    void orderFollowupsAreLocalAndCannotCrossSessions() throws Exception {
+        try (var a = customer(); var b = customer()) {
+            ask(a, "DEMO-1002 订单状态");
+            assertThat(ask(a, "那退款呢？").path("answer").asString()).contains("退款申请审核中");
+            assertThat(ask(b, "那退款呢？").path("answer").asString()).doesNotContain("退款申请审核中");
+            ask(a, "DEMO-1003 订单状态");
+            assertThat(ask(a, "那退款呢？").path("answer").asString()).doesNotContain("退款申请审核中");
+        }
+    }
+
+    private HttpClient customer() {
+        return HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build();
+    }
+
+    private JsonNode ask(HttpClient client, String text) throws Exception {
+        return call(client, "ask", Map.of("messageId", UUID.randomUUID().toString(), "question", text), 200);
+    }
+
+    private JsonNode call(HttpClient client, String endpoint, Object body, int expected) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/" + endpoint))
+                .timeout(Duration.ofSeconds(8));
+        if (body != null) {
+            request.header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));
+        }
+        var response = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(expected);
+        return json.readTree(response.body());
+    }
+}

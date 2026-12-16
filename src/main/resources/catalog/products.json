@@ -1,0 +1,17 @@
+[
+  {
+    "shop": "demo", "id": "shoe-1", "category": "shoes", "name": "云步轻跑鞋",
+    "description": "轻量透气网面，适合日常通勤和公路慢跑。", "price": "¥299",
+    "sizes": [39, 40, 41, 42, 43]
+  },
+  {
+    "shop": "demo", "id": "shoe-2", "category": "shoes", "name": "山行徒步鞋",
+    "description": "耐磨防滑大底，适合户外徒步和登山。", "price": "¥399",
+    "sizes": [40, 41, 42, 43, 44]
+  },
+  {
+    "shop": "outlet", "id": "shoe-1", "category": "shoes", "name": "云步轻跑鞋",
+    "description": "透气网面小码版，适合短距离慢跑。", "price": "¥219",
+    "sizes": [36, 37, 38, 39]
+  }
+]

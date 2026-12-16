@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>知页 · 坐席工作台</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body class="desk">
+  <header>
+    <div class="wrap bar">
+      <div class="brand">
+        <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+          <rect width="32" height="32" rx="9" fill="#096b58"/>
+          <path d="M7 8q6 0 9 4 3-4 9-4v13q-6 0-9 4-3-4-9-4Z" fill="#c2f2cf"/>
+          <path d="M16 12q3-4 9-4v13q-6 0-9 4Z" fill="white"/>
+          <path d="M16 12v13" stroke="#096b58" stroke-width="1.6"/>
+        </svg>
+        知页 <span>坐席工作台</span>
+      </div>
+      <div class="actions">
+        <a href="/" target="_blank" rel="noopener">打开顾客端
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg>
+        </a>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="chat panel" aria-label="对话">
+      <div class="toolbar">
+        <h1 id="channel">正在同步会话</h1>
+        <button class="primary" type="button" id="accept" hidden>接入顾客</button>
+        <button class="secondary" type="button" id="resolve" hidden>结束人工服务</button>
+      </div>
+      <div id="viewport" tabindex="0" aria-label="聊天记录">
+        <section id="welcome">
+          <div>
+            <p class="eyebrow">本地坐席演示</p>
+            <h2>等待顾客转入</h2>
+            <p>在同一浏览器的顾客端选择「转人工」，即可在这里回复。</p>
+          </div>
+        </section>
+        <div id="messages" role="log" aria-label="消息"></div>
+      </div>
+      <p id="connection" role="alert"></p>
+      <p id="status" role="status"></p>
+      <form id="ask">
+        <textarea id="question" rows="2" maxlength="500" aria-label="坐席回复"
+                  placeholder="等待顾客转人工后即可回复" required></textarea>
+        <div class="controls">
+          <div class="actions">
+            <span id="length">0 / 500</span>
+          </div>
+          <div class="actions">
+            <span class="keys">Enter 发送，Shift + Enter 换行</span>
+            <button class="primary" id="send" type="submit" disabled>
+              发送
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+            </button>
+          </div>
+        </div>
+      </form>
+    </section>
+    <aside class="panel">
+      <h2>会话详情</h2>
+      <div id="context"></div>
+      <section>
+        <h3>店铺规则</h3>
+        <input type="search" id="search" placeholder="搜索标题或正文" aria-label="搜索规则">
+        <div id="documents"></div>
+      </section>
+      <section>
+        <details id="faq-panel">
+          <summary>问答维护 <span id="faq-count"></span></summary>
+          <p>发布后仅在当前浏览器会话中临时生效，顾客问题需精确匹配。请勿录入个人信息或库存、物流等动态数据。</p>
+          <form id="faq-form">
+            <label for="faq-question">问题</label>
+            <input id="faq-question" maxlength="100" placeholder="最多 100 字" required>
+            <label for="faq-answer">标准答案</label>
+            <textarea id="faq-answer" maxlength="500" rows="3" placeholder="最多 500 字" required></textarea>
+            <button id="faq-save" type="submit" class="secondary">保存草稿</button>
+          </form>
+          <p id="faq-status" role="status"></p>
+          <div id="faq-list"></div>
+        </details>
+      </section>
+      <section>
+        <h3>服务统计</h3>
+        <div id="stats"></div>
+      </section>
+      <section>
+        <h3>演示说明</h3>
+        <p>仅使用模拟商品与订单，无法办理真实业务。人工服务由同一浏览器中的坐席工作台模拟。</p>
+      </section>
+    </aside>
+  </main>
+</body>
+</html>

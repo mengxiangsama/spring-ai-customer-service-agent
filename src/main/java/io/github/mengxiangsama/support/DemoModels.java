@@ -18,13 +18,13 @@ final class DemoModels implements EmbeddingModel {
 
     private record Topic(String keywords, List<String> terms) {
         boolean matches(String text) {
-            return terms.stream().anyMatch(text.replace("怎么退款", "退款")::contains);
+            return terms.stream().anyMatch(text::contains);
         }
     }
 
     private static final List<Topic> TOPICS = List.of(
-            new Topic("退货申请 尺码不合适", List.of("退货", "不合脚", "怎么退", "尺码", "鞋小", "寄回", "退掉", "不合适")),
-            new Topic("退款去向 到账时间", List.of("退款", "到账", "原路", "钱退", "退款进度", "退款时间", "退钱")),
+            new Topic("退货申请", List.of("退货", "不合脚", "尺码", "鞋小", "寄回", "退掉", "不合适", "能退吗", "可以退吗")),
+            new Topic("退款规则", List.of("退款", "到账", "原路", "钱退", "退钱", "提现")),
             new Topic("修改收件地址", List.of("地址", "收件人", "收货地", "改址")),
             new Topic("发货时效 物流跟踪", List.of("物流", "快递", "发货时效", "何时发货", "什么时候发", "多久发", "到哪儿了")),
             new Topic("商品破损 错发少件", List.of("破损", "坏了", "发错", "错发", "少了", "少件", "碎了")),
@@ -32,7 +32,9 @@ final class DemoModels implements EmbeddingModel {
 
     static Query rewrite(Query query) {
         String text = query.text();
-        var matches = TOPICS.stream().filter(topic -> topic.matches(text)).map(Topic::keywords).toList();
+        String search = PolicyQuestion.asksReturn(text) || (PolicyQuestion.asksRefundSteps(text)
+                && PolicyQuestion.received(text)) ? "退货 " + text : text;
+        var matches = TOPICS.stream().filter(topic -> topic.matches(search)).map(Topic::keywords).toList();
         if (matches.isEmpty()) {
             return query;
         }

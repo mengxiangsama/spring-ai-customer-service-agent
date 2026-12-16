@@ -70,10 +70,14 @@ class OpenAiIntegrationTest {
     }
 
     private static JsonNode ask(int port, String question) throws Exception {
+        return ask(port, Map.of("question", question));
+    }
+
+    private static JsonNode ask(int port, Map<String,String> body) throws Exception {
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/ask"))
                 .header("Content-Type", "application/json")
                 .timeout(Duration.ofSeconds(15))
-                .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(Map.of("question", question))))
+                .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)))
                 .build();
         try (var client = HttpClient.newHttpClient()) {
             var response = client.send(request, HttpResponse.BodyHandlers.ofString());
@@ -107,6 +111,28 @@ class OpenAiIntegrationTest {
         assertThat(result.path("sources").size()).isZero();
     }
 
+    @Test
+    void masksContactDetailsBeforeRewriteEmbeddingAndGeneration(@LocalServerPort int port) throws Exception {
+        String phone = "1" + "00".repeat(5);
+        String order = "AB" + "1234".repeat(3);
+        var response = ask(port, QUESTION + " 电话" + phone + "，订单号" + order + "。地址是虚构市例子路12号");
+        assertThat(calls).hasSize(3).allSatisfy(payload ->
+                assertThat(payload).doesNotContain(phone, order, "例子路"));
+        assertThat(response.toString()).doesNotContain(phone, order, "例子路");
+    }
+
+    @Test
+    void imageGoesOnlyToClassifierAndCategoryGoesToRetrieval(@LocalServerPort int port) throws Exception {
+        var result = ask(port, Map.of("question", "如图怎么办？", "image", TestPhoto.png()));
+        assertThat(calls).satisfiesExactly(
+                vision -> assertThat(vision).contains("image_url", "base64"),
+                rewrite -> assertThat(rewrite).contains("破损").doesNotContain("base64"),
+                embedding -> assertThat(embedding).isEqualTo("商品破损"),
+                generation -> assertThat(generation).contains("保留外包装").doesNotContain("base64"));
+        assertThat(result.at("/sources/0/source").asString()).isEqualTo("damage.md");
+        assertThat(result.path("answer").asString()).contains("保留外包装");
+    }
+
     private static void chat(HttpExchange exchange) throws IOException {
         var request = JSON.readTree(exchange.getRequestBody());
         String messages = request.path("messages").toString();
@@ -114,6 +140,13 @@ class OpenAiIntegrationTest {
         String content = messages.contains(POLICY) ? ANSWER : REWRITE;
         if (messages.contains(UNKNOWN)) {
             content = "代订酒店";
+        }
+        if (messages.contains("image_url")) {
+            content = "DAMAGE";
+        } else if (messages.contains("保留外包装")) {
+            content = "请保留外包装并上传照片。";
+        } else if (messages.contains("疑似显示商品破损")) {
+            content = "商品破损";
         }
         var message = Map.of("role", "assistant", "content", content);
         var choice = Map.of("index", 0, "message", message, "finish_reason", "stop");
@@ -133,6 +166,9 @@ class OpenAiIntegrationTest {
             float[] vector = match ? new float[]{1, 0} : new float[]{0, 1};
             if (text.equals("代订酒店")) {
                 vector = new float[]{-1, 0};
+            }
+            if (text.equals("商品破损") || text.contains("保留外包装")) {
+                vector = new float[]{0, -1};
             }
             Object value = vector;
             if ("base64".equals(request.path("encoding_format").asString(""))) {

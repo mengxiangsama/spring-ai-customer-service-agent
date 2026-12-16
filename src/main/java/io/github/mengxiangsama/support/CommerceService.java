@@ -1,0 +1,148 @@
+package io.github.mengxiangsama.support;
+
+import java.io.IOException;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import org.springframework.ai.document.Document;
+import org.springframework.stereotype.Service;
+
+@Service
+class CommerceService {
+    record Result(String status, String answer, List<Card> products, List<SupportAgent.Source> sources) {}
+    record Card(String id, String name, String description, String price) {}
+
+    private static final Pattern ORDER = Pattern.compile("(?i)(?<![A-Z0-9])DEMO-[0-9]{4}(?![A-Z0-9])");
+    private static final Pattern SIZE = Pattern.compile("(?<![0-9])([0-9]{2})\\s*码");
+    private static final String ANSWERED = "ANSWERED";
+    private static final String CLARIFY = "NEEDS_CLARIFICATION";
+    private static final String UNKNOWN = "INSUFFICIENT_EVIDENCE";
+
+    private final CommerceCatalog catalog;
+    private final CommerceTools tools = new CommerceTools();
+
+    CommerceService(ModelConfiguration.Models models) throws IOException {
+        this.catalog = new CommerceCatalog(models);
+    }
+
+    Optional<Result> answer(String question, String productId, String shopId, String customerId) {
+        var orders = ORDER.matcher(question).results().map(m -> m.group().toUpperCase(Locale.ROOT)).distinct().toList();
+        String intent = question.replace("[订单号]", "");
+        if (!orders.isEmpty() || intent.matches("(?is).*(DEMO-|订单号|订单状态|订单进度|查订单|我的快递|我的物流|我的退款进度"
+                + "|(?:我的订单|这单|订单).*(?:到哪|发货了吗|派送|物流|进度|状态)).*")) {
+            return Optional.of(order(question, orders, shopId, customerId));
+        }
+
+        var items = catalog.products(shopId);
+        var named = items.stream().filter(p -> question.contains(p.name())).toList();
+        var sizes = SIZE.matcher(question).results().map(m -> Integer.valueOf(m.group(1))).distinct().toList();
+        if (named.size() > 1 || sizes.size() > 1) {
+            return Optional.of(plain(CLARIFY, "请一次选择一款商品和一个尺码。"));
+        }
+        Integer size = sizes.isEmpty() ? null : sizes.getFirst();
+        if (question.matches("(?s).*(推荐|帮我挑|帮我选).*")) {
+            return Optional.of(recommend(question, shopId, size));
+        }
+        boolean stock = question.matches("(?s).*(现货|有货|库存|缺货|断货).*") && !question.contains("发货");
+        boolean customReturn = question.contains("定制") && question.matches("(?s).*(能退|可以退|退货|退吗|可退|怎么退).*");
+        boolean detail = question.matches("(?s).*(价格|多少钱|哪些码|什么码|哪些尺码|商品详情|介绍一下).*")
+                || named.stream().anyMatch(p -> p.name().equals(question.strip()));
+        // A product mention alone does not turn a policy question into a catalogue lookup.
+        if (question.matches("(?s).*(运费|邮费|快递费|提现).*")
+                || !customReturn && question.matches("(?s).*(不合脚|退货|退款|怎么退|能退|破损|寄回).*")
+                || size == null && !stock && !customReturn && !detail) {
+            return Optional.empty();
+        }
+        var product = named.isEmpty() ? items.stream().filter(p -> p.id().equals(productId)).findFirst()
+                : Optional.of(named.getFirst());
+        if (product.isEmpty()) {
+            return Optional.of(new Result(CLARIFY, "请先告诉我商品名称，或选择要咨询的商品。",
+                    items.stream().map(CommerceCatalog.Product::card).toList(), List.of()));
+        }
+        return Optional.of(details(product.get(), size, stock, customReturn, customerId));
+    }
+
+    private Result order(String question, List<String> ids, String shop, String customer) {
+        if (question.matches("(?s).*(取消订单|帮我取消|改址|修改地址|帮我退|立刻退款|马上退款|发起退款).*")) {
+            return plain(UNKNOWN, "这里只能查询演示订单，无法修改订单或执行退款。请通过订单页面办理或联系人工客服。");
+        }
+        if (ids.size() != 1) {
+            return plain(CLARIFY, "请提供一个演示单号，例如 DEMO-1001 查物流或 DEMO-1002 查退款。请勿发送真实单号。");
+        }
+        String field = question.matches("(?s).*(退款|退钱|到账|钱退).*") ? "refund"
+                : question.matches("(?s).*(快递|物流|运输|包裹|到哪|派送).*") ? "shipping" : "status";
+        var result = tools.lookup("order", Map.of("orderId", ids.getFirst(), "field", field), shop, customer);
+        return plain(result.verified() ? ANSWERED : UNKNOWN, result.message());
+    }
+
+    private Result recommend(String question, String shop, Integer size) {
+        if (!question.matches("(?s).*(鞋|跑步|慢跑|徒步|爬山|登山|商品|产品|推荐一下).*")) {
+            return plain(CLARIFY, "演示商品库收录了鞋款。想找慢跑鞋还是徒步鞋？");
+        }
+        int limit = question.matches("(?s).*(跑|徒步|登山|爬山|一双|防滑|透气).*") ? 1 : 2;
+        var hits = catalog.recommend(shop, question, size, limit);
+        if (hits.isEmpty()) {
+            return plain(UNKNOWN, "本店商品资料中没有符合该规格的鞋款。");
+        }
+        var items = catalog.products(shop);
+        var cards = hits.stream().map(d -> items.stream()
+                .filter(p -> p.id().equals(d.getMetadata().get("key"))).findFirst().orElseThrow().card()).toList();
+        String answer = cards.stream().map(c -> c.name() + "（" + c.price() + "）" + c.description())
+                .collect(Collectors.joining("\n"));
+        return new Result(ANSWERED, answer, cards, hits.stream().map(CommerceService::source).toList());
+    }
+
+    private Result details(CommerceCatalog.Product product, Integer size, boolean stock,
+                           boolean customReturn, String customer) {
+        var sources = new ArrayList<SupportAgent.Source>();
+        var answer = new StringBuilder();
+        String status = ANSWERED;
+        if (size != null || stock || !customReturn) {
+            sources.add(source(product.document()));
+            if (size == null) {
+                answer.append(product.document().getText());
+                if (stock) {
+                    answer.append("请告诉我要查询库存的尺码。");
+                    status = CLARIFY;
+                }
+            } else if (!product.sizes().contains(size)) {
+                answer.append(product.name()).append("未列出 ").append(size).append(" 码。");
+            } else {
+                answer.append(product.name()).append("有 ").append(size).append(" 码这个规格。");
+                if (stock) {
+                    var result = tools.lookup("stock", Map.of("productId", product.id(), "size", size),
+                            product.shop(), customer);
+                    answer.append(result.message());
+                    status = result.verified() ? ANSWERED : UNKNOWN;
+                } else {
+                    answer.append("规格信息不代表当前有货。");
+                }
+            }
+        }
+        if (customReturn) {
+            var policy = catalog.customReturn(product, LocalDate.now(ZoneId.of("Asia/Shanghai")));
+            if (policy.isPresent()) {
+                sources.add(source(policy.get()));
+                answer.append(policy.get().getText());
+            } else {
+                answer.append("暂时无法确认适用的定制款退货规则，请联系人工客服。");
+                status = UNKNOWN;
+            }
+        }
+        return new Result(status, answer.toString(), List.of(product.card()), List.copyOf(sources));
+    }
+
+    private static Result plain(String status, String answer) {
+        return new Result(status, answer, List.of(), List.of());
+    }
+
+    private static SupportAgent.Source source(Document doc) {
+        return new SupportAgent.Source((String) doc.getMetadata().get("title"), doc.getId(), doc.getScore(), doc.getText());
+    }
+}

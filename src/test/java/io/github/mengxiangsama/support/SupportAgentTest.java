@@ -11,6 +11,7 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.ai.document.Document;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -29,7 +30,6 @@ class SupportAgentTest {
     @ParameterizedTest
     @CsvSource({
             "鞋子不合脚，怎么退？, returns.md, 签收后 7 天内",
-            "怎么退款？, refund.md, 退款进度",
             "钱退到哪了，多久能到？, refund.md, 1 至 3 个工作日",
             "还没发货，能换个收件地址吗？, address.md, 修改地址",
             "为什么物流没更新？, shipping.md, 48 小时",
@@ -39,6 +39,7 @@ class SupportAgentTest {
     void answersFromMatchingDocument(String question, String source, String expected) {
         var result = agent.ask(question);
         assertThat(result.mode()).isEqualTo("demo");
+        assertThat(result.status()).isEqualTo("ANSWERED");
         assertThat(result.question()).isEqualTo(question);
         assertThat(result.rewrittenQuery()).contains(question).isNotEqualTo(question);
         assertThat(result.answer()).contains(expected).doesNotContain(question);
@@ -47,6 +48,94 @@ class SupportAgentTest {
             assertThat(hit.score()).isBetween(0.45, 1.00001);
             assertThat(hit.excerpt()).contains(expected);
         });
+    }
+
+    @Test
+    void refundStepsNeedAnOrderStateBeforeTheAgentCanHelp() {
+        var first = agent.ask("怎么退款？");
+        assertThat(first.status()).isEqualTo("NEEDS_CLARIFICATION");
+        assertThat(first.answer()).contains("未发货", "已经收到", "订单状态").doesNotContain("到账", "原路退回");
+        assertThat(first.candidates()).extracting(SupportAgent.Source::source).containsExactly("refund.md");
+        assertThat(first.sources()).isEmpty();
+
+        var pending = agent.ask("还没发货", first.standaloneQuestion());
+        assertThat(pending.standaloneQuestion()).contains("没发货", "退款");
+        assertThat(pending.status()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        assertThat(pending.answer()).contains("退款办理流程", "人工").doesNotContain("原路退回", "已退款");
+
+        var received = agent.ask("已经收到货了", first.standaloneQuestion());
+        assertThat(received.status()).isEqualTo("ANSWERED");
+        assertThat(received.answer()).contains("申请售后").doesNotContain("退款进度", "原路退回");
+        assertThat(received.sources()).extracting(SupportAgent.Source::source).containsExactly("returns.md");
+    }
+
+    @Test
+    void paymentTimingExplainsGeneralPolicyWithoutInventingPaymentStatus() {
+        var result = agent.ask("钱退到哪了，多久能到？");
+        assertThat(result.status()).isEqualTo("ANSWERED");
+        assertThat(result.answer()).contains("原路退回", "余额", "银行卡", "1 至 3 个工作日", "售后详情", "退款进度")
+                .doesNotContain("已为您退款", "您的订单已退款", "已经到账");
+    }
+
+    @Test
+    void paymentTitleAloneCannotSupplyAMissingFact() {
+        var titleOnly = new Document("退款去向和到账时间\n退款成功后，款项原路退回支付账户。");
+        var result = PolicyEvidence.evaluate("钱退到哪了，多久能到？", List.of(titleOnly));
+        assertThat(result.status()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        assertThat(result.sources()).isEmpty();
+        assertThat(result.candidates()).containsExactly(titleOnly);
+    }
+
+    @Test
+    void onlyTheSupportingPassageOfARelatedDocumentIsCited() {
+        var terms = new Document("退货规则\n商品需保持完好。退货运费由商家承担。请保留包装。");
+        var unrelated = new Document("退款去向\n款项原路退回。");
+        var result = PolicyEvidence.evaluate("退货运费谁承担？", List.of(unrelated, terms));
+        assertThat(result.status()).isEqualTo("ANSWERED");
+        assertThat(result.sources()).singleElement().satisfies(source ->
+                assertThat(source.getText()).isEqualTo("退货规则\n退货运费由商家承担。"));
+        assertThat(result.candidates()).containsExactly(unrelated, terms);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "退货运费谁承担？, returns.md, 运费, 买家承担, 商家承担",
+            "退货邮费谁出？, returns.md, 运费, 买家承担, 商家承担",
+            "退款成功以后可以提现吗？, refund.md, 提现条件, 可以提现, 原路退回"
+    })
+    void relatedDocumentsWithoutTheRequestedFactAreOnlyCandidates(
+            String question, String candidate, String fact, String unsupported, String unrelated) {
+        var result = agent.ask(question);
+        assertThat(result.status()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        assertThat(result.candidates()).extracting(SupportAgent.Source::source).contains(candidate);
+        assertThat(result.sources()).isEmpty();
+        assertThat(result.answer()).contains("没有说明", fact, "人工").doesNotContain(unsupported, unrelated);
+    }
+
+    @Test
+    void completesOnlyTheRelevantFollowUpAndKeepsTheOriginalWords() {
+        var first = agent.ask("鞋子不合脚能退吗");
+        var later = agent.ask("那第八天呢", first.standaloneQuestion());
+        assertThat(later.question()).isEqualTo("那第八天呢");
+        assertThat(later.standaloneQuestion()).contains("鞋子", "签收第八天", "退货");
+        assertThat(later.rewrittenQuery()).contains("鞋子", "签收第八天", "退货");
+        assertThat(later.status()).isEqualTo("ANSWERED");
+        assertThat(later.answer()).contains("超过", "7 天", "例外", "人工").doesNotContain("一定不能退", "一律");
+        assertThat(later.sources()).singleElement().satisfies(source ->
+                assertThat(source.excerpt()).contains("签收后 7 天内"));
+
+        var earlier = agent.ask("那第7天呢？", later.standaloneQuestion());
+        assertThat(earlier.answer()).contains("申请售后").doesNotContain("超过");
+        assertThat(earlier.standaloneQuestion()).doesNotContain("第八天");
+        for (String previous : List.of("", "我要开发票")) {
+            var unknown = agent.ask("那第八天呢", previous);
+            assertThat(unknown.status()).isEqualTo("NEEDS_CLARIFICATION");
+            assertThat(unknown.sources()).isEmpty();
+            assertThat(unknown.answer()).contains("请补充").doesNotContain("超过", "鞋子");
+        }
+        var changed = agent.ask("快递没更新", first.standaloneQuestion());
+        assertThat(changed.standaloneQuestion()).isEqualTo("快递没更新");
+        assertThat(changed.rewrittenQuery()).doesNotContain("鞋子");
     }
 
     @Test

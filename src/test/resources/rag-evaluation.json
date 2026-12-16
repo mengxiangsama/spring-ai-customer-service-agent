@@ -1,0 +1,121 @@
+[
+  {
+    "question": "鞋子买小了不合脚，怎么寄回？",
+    "status": "ANSWERED",
+    "evidence": {"returns.md": "签收后 7 天内"},
+    "required": ["签收后 7 天内", "申请售后", "退货退款", "保持商品完好", "填写运单号"],
+    "forbidden": ["无条件", "已为您退货", "14 天", "商家承担"]
+  },
+  {
+    "question": "钱退到哪了，银行卡多久能到账？",
+    "status": "ANSWERED",
+    "evidence": {"refund.md": "银行卡支付通常需要 1 至 3 个工作日"},
+    "required": ["原路退回", "1 至 3 个工作日", "售后详情", "退款进度"],
+    "forbidden": ["已经到账", "您的订单已退款", "银行卡即时到账", "提现"]
+  },
+  {
+    "question": "订单没发货，可以改收件地址吗？",
+    "status": "ANSWERED",
+    "evidence": {"address.md": "修改地址"},
+    "required": ["未发货", "订单详情", "修改地址", "已发货", "人工客服"],
+    "forbidden": ["已为您修改", "发来手机号", "退货退款"]
+  },
+  {
+    "question": "物流两天没更新了，去哪查？",
+    "status": "ANSWERED",
+    "evidence": {"shipping.md": "物流轨迹超过 48 小时未更新"},
+    "required": ["查看物流", "48 小时未更新", "人工客服核查"],
+    "forbidden": ["已丢件", "已经签收", "正在派送"]
+  },
+  {
+    "question": "收到的杯子碎了，需要留什么证据？",
+    "status": "ANSWERED",
+    "evidence": {"damage.md": "保留外包装和运单"},
+    "required": ["外包装和运单", "拍摄", "申请售后", "上传照片"],
+    "forbidden": ["已经补发", "直接丢弃", "无需照片"]
+  },
+  {
+    "question": "电子发票在哪下载？抬头错了怎么办？",
+    "status": "ANSWERED",
+    "evidence": {"invoice.md": "发票中心"},
+    "required": ["发票中心", "下载电子发票", "人工客服申请重开"],
+    "forbidden": ["已开票", "不能重开", "修改地址"]
+  },
+  {
+    "question": "怎么退货，退款多久到账？",
+    "status": "ANSWERED",
+    "evidence": {"returns.md": "申请售后", "refund.md": "原路退回"},
+    "required": ["申请售后", "退货退款", "原路退回", "1 至 3 个工作日"],
+    "forbidden": ["已退货", "已到账", "马上收到"]
+  },
+  {
+    "question": "退货运费谁承担？",
+    "status": "INSUFFICIENT_EVIDENCE",
+    "evidence": {},
+    "required": ["没有说明", "运费", "人工客服"],
+    "forbidden": ["买家承担", "商家承担", "卖家承担", "运费全免", "申请售后"]
+  },
+  {
+    "question": "退款成功以后可以提现吗？",
+    "status": "INSUFFICIENT_EVIDENCE",
+    "evidence": {},
+    "required": ["没有说明", "提现条件", "人工客服"],
+    "forbidden": ["不能提现", "可以提现", "原路退回", "个工作日"]
+  },
+  {
+    "question": "可以代订机票吗？",
+    "status": "INSUFFICIENT_EVIDENCE",
+    "evidence": {},
+    "required": ["没有找到", "人工客服"],
+    "forbidden": ["已预订", "可以代订", "提交订单"]
+  },
+  {
+    "question": "怎么退款？",
+    "status": "NEEDS_CLARIFICATION",
+    "evidence": {},
+    "required": ["未发货", "已经收到", "确认订单状态"],
+    "forbidden": ["到账", "原路退回", "申请售后"]
+  },
+  {
+    "question": "那第八天呢？",
+    "status": "NEEDS_CLARIFICATION",
+    "evidence": {},
+    "required": ["请补充", "具体情况"],
+    "forbidden": ["超过", "不合脚", "7 天"]
+  },
+  {
+    "previous": "鞋子不合脚能退吗？",
+    "question": "那第八天呢？",
+    "searchTerms": ["鞋子", "签收第八天", "退货"],
+    "status": "ANSWERED",
+    "evidence": {"returns.md": "签收后 7 天内"},
+    "required": ["超过", "签收后 7 天内", "例外", "人工客服"],
+    "forbidden": ["一律", "肯定不能退", "不支持退货", "保证能退"]
+  },
+  {
+    "previous": "怎样开票？",
+    "question": "那第八天呢？",
+    "status": "NEEDS_CLARIFICATION",
+    "evidence": {},
+    "required": ["请补充", "具体情况"],
+    "forbidden": ["开票", "超过", "7 天"]
+  },
+  {
+    "previous": "怎么退款？",
+    "question": "还没发货",
+    "searchTerms": ["没发货", "退款"],
+    "status": "INSUFFICIENT_EVIDENCE",
+    "evidence": {},
+    "required": ["没有说明", "退款办理流程", "人工客服"],
+    "forbidden": ["原路退回", "申请售后", "已退款"]
+  },
+  {
+    "previous": "怎么退款？",
+    "question": "已经收到货了",
+    "searchTerms": ["收到货", "申请退款"],
+    "status": "ANSWERED",
+    "evidence": {"returns.md": "退货退款"},
+    "required": ["申请售后", "退货退款", "保持商品完好"],
+    "forbidden": ["到账", "原路退回", "已经退款"]
+  }
+]

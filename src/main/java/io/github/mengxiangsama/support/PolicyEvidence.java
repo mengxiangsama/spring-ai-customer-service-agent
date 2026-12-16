@@ -1,0 +1,128 @@
+package io.github.mengxiangsama.support;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.function.Predicate;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import org.springframework.ai.document.Document;
+
+import static io.github.mengxiangsama.support.PolicyQuestion.has;
+
+/** A vector hit is a candidate. Only passages supporting the requested fact enter the prompt. */
+record PolicyEvidence(String status, String reply, List<Document> sources, List<Document> candidates) {
+    static final String INSUFFICIENT = "INSUFFICIENT_EVIDENCE";
+    private static final String CLARIFY = "NEEDS_CLARIFICATION";
+    private static final String ANSWERED = "ANSWERED";
+    private static final Pattern RETURN_WINDOW = Pattern.compile("签收后\\s*(\\d{1,3})\\s*天内");
+    private static final Pattern PAYMENT_TIME = Pattern.compile("(?:即时到账|[0-9]+\\s*(?:个工作日|天|小时))");
+
+    static PolicyEvidence evaluate(String question, List<Document> candidates) {
+        if (PolicyQuestion.needsDayContext(question)) {
+            return clarify("请问您说的是签收后的退货期限，还是退款、物流等进度？请补充商品和具体情况。", candidates);
+        }
+        if (has(question, "提现", "取现", "提到银行卡")) {
+            return select(candidates, line -> has(line, "提现", "取现"),
+                    "现有店铺规则没有说明提现条件，无法确认能否提现。请联系人工客服核实。");
+        }
+        if (has(question, "运费", "邮费", "快递费", "寄回费用", "寄回的费用")) {
+            return select(candidates, line -> has(line, "运费", "邮费", "快递费") && has(line, "承担", "自付", "垫付", "支付"),
+                    "现有店铺规则没有说明运费由谁承担。请说明退货原因，或联系人工客服确认费用。");
+        }
+
+        boolean returns = PolicyQuestion.asksReturn(question);
+        boolean steps = PolicyQuestion.asksRefundSteps(question);
+        if (steps && !returns && !PolicyQuestion.received(question)) {
+            if (has(question, "未发货", "没发", "已发货", "发货了", "未收到", "未签收", "没收到", "没签收")) {
+                return insufficient("现有资料没有说明这种订单状态下的退款办理流程，请联系人工客服核实。", candidates);
+            }
+            return clarify("请问商品还未发货、已发货但未签收，还是已经收到想退货？请先确认订单状态。", candidates);
+        }
+
+        boolean returnSteps = returns || steps;
+        boolean payment = !steps && has(question, "退款", "钱退", "退钱", "到账", "原路退");
+        if (returnSteps || payment) {
+            var supported = select(candidates, line ->
+                    (returnSteps && has(line, "退货退款", "保持商品", "审核通过后", "定制商品"))
+                    || (payment && has(line, "原路退回", "到账", "退款进度")), SupportAgent.HANDOFF);
+            if (returnSteps && !supported.supports(line -> line.contains("退货退款"))) {
+                return insufficient(SupportAgent.HANDOFF, candidates);
+            }
+            if (payment && !supported.coversPayment(question)) {
+                return insufficient(SupportAgent.HANDOFF, candidates);
+            }
+            int day = PolicyQuestion.daySinceReceipt(question);
+            if (returnSteps && day > 0) {
+                return checkWindow(day, supported);
+            }
+            return supported;
+        }
+
+        if (has(question, "破损", "坏了", "发错", "错发", "少了", "少件", "碎了")) {
+            return select(candidates, line -> has(line, "外包装", "运单", "上传照片", "补发"), SupportAgent.HANDOFF);
+        }
+        if (has(question, "地址", "收件人", "收货地", "改址")) {
+            return select(candidates, line -> has(line, "修改地址", "拦截", "完整地址"), SupportAgent.HANDOFF);
+        }
+        if (has(question, "物流", "快递", "发货", "什么时候发", "多久发", "到哪儿了")) {
+            return select(candidates, line -> has(line, "查看物流", "物流轨迹", "现货商品"), SupportAgent.HANDOFF);
+        }
+        if (has(question, "开票", "发票", "票据", "抬头")) {
+            return select(candidates, line -> has(line, "开票", "发票", "抬头"), SupportAgent.HANDOFF);
+        }
+        return insufficient(SupportAgent.HANDOFF, candidates);
+    }
+
+    private boolean supports(Predicate<String> fact) {
+        return sources.stream().map(d -> d.getText().split("\\R", 2)[1]).anyMatch(fact);
+    }
+
+    private boolean coversPayment(String question) {
+        if (has(question, "到哪", "退到", "原路") && !supports(body -> body.contains("原路退回"))) {
+            return false;
+        }
+        if (has(question, "多久", "何时", "时间", "几天") && !supports(body -> PAYMENT_TIME.matcher(body).find())) {
+            return false;
+        }
+        return !has(question, "进度", "查询") || supports(body -> body.contains("退款进度"));
+    }
+
+    private static PolicyEvidence checkWindow(int day, PolicyEvidence evidence) {
+        for (Document source : evidence.sources) {
+            var match = RETURN_WINDOW.matcher(source.getText());
+            if (match.find()) {
+                int limit = Integer.parseInt(match.group(1));
+                if (day <= limit) {
+                    return evidence;
+                }
+                String answer = "签收第 " + day + " 天已经超过规则列明的签收后 " + limit
+                        + " 天内申请退货的范围。是否有例外，请联系人工客服核实。";
+                return new PolicyEvidence(ANSWERED, answer, List.of(source), evidence.candidates);
+            }
+        }
+        return insufficient("未找到签收后的退货期限，请联系人工客服核实。", evidence.candidates);
+    }
+
+    private static PolicyEvidence select(List<Document> candidates, Predicate<String> keep, String fallback) {
+        var sources = new ArrayList<Document>();
+        for (Document document : candidates) {
+            String[] parts = document.getText().split("\\R", 2);
+            String excerpt = Arrays.stream(parts[1].split("(?<=。)|\\R"))
+                    .filter(keep).collect(Collectors.joining());
+            if (!excerpt.isBlank()) {
+                sources.add(document.mutate().text(parts[0] + "\n" + excerpt).build());
+            }
+        }
+        return sources.isEmpty() ? insufficient(fallback, candidates)
+                : new PolicyEvidence(ANSWERED, null, sources, candidates);
+    }
+
+    private static PolicyEvidence insufficient(String reply, List<Document> candidates) {
+        return new PolicyEvidence(INSUFFICIENT, reply, List.of(), candidates);
+    }
+
+    private static PolicyEvidence clarify(String reply, List<Document> candidates) {
+        return new PolicyEvidence(CLARIFY, reply, List.of(), candidates);
+    }
+}

@@ -2,43 +2,77 @@
 
 [![Verify](https://github.com/mengxiangsama/spring-ai-customer-service-agent/actions/workflows/verify.yml/badge.svg)](https://github.com/mengxiangsama/spring-ai-customer-service-agent/actions/workflows/verify.yml)
 
-顾客说「鞋子不合脚，怎么退？」。客服需要找到尺码不合适的退货条件，告诉顾客从哪里申请，给出可以核对的依据。这是一个可在本机运行的中文客服示例，内置网页、REST API 和六份虚构店铺规则。
+先问「鞋子不合脚，怎么退？」，再问「那第八天呢？」。客服会把第二句补全为签收第八天能否申请退货，核对已知时限并提醒核实例外。若问「退货运费谁承担？」，它会指出资料缺口，避免把一般退货流程当成运费规则。
 
-**边界**　当前提供单轮政策问答。它没有接入订单系统，无法查单、退款、改址或创建人工工单。涉及真实订单请使用商家正式服务渠道。
+这个项目用 Java 21、Spring Boot 4.2.0 和 Spring AI 2.1.0 实现顾客聊天页、模拟坐席工作台和 REST API。所有商品、订单、库存和政策均为虚构示例。没有接入商家平台，也不会执行退款、改址、取消订单或向真实客户发送消息。
 
-## 先试一次
+## 本地运行
 
-准备 JDK 21 和 Maven 3.9。首次构建需要联网下载依赖，无需数据库、模型账户或前端构建工具。
+准备 JDK 21 和 Maven 3.9。首次构建需要联网下载依赖。默认模式无需密钥、数据库或前端构建工具。
 
 ```bash
 git clone https://github.com/mengxiangsama/spring-ai-customer-service-agent.git
 cd spring-ai-customer-service-agent
-mvn verify
+mvn clean verify
 java -jar target/spring-ai-customer-service-agent-0.1.0-SNAPSHOT.jar
 ```
 
-打开 [本地客服页面](http://127.0.0.1:8080/)，点一个示例问题。在回答下方展开「查看检索详情」，可以核对检索词、相似度、文件名和原文。
+在同一浏览器分别打开 [顾客端](http://127.0.0.1:8080/) 和 [坐席工作台](http://127.0.0.1:8080/desk.html)。两个页面通过本地会话同步。不同浏览器会话各自独立。
 
-| 试着问 | 离线演示的预期结果 | 依据 |
-| --- | --- | --- |
-| 鞋子不合脚，怎么退？ | 说明签收后 7 天内的申请路径和商品要求 | [退货](src/main/resources/knowledge/returns.md) |
-| 钱退到哪了，多久能到？ | 区分余额和银行卡到账时间 | [退款](src/main/resources/knowledge/refund.md) |
-| 还没发货，能换个收件地址吗？ | 给出修改入口和发货后的处理方式 | [改址](src/main/resources/knowledge/address.md) |
-| 物流没更新怎么办？ | 提供物流查询入口和人工核查条件 | [物流](src/main/resources/knowledge/shipping.md) |
-| 收到的杯子碎了 | 说明需要保留的材料 | [破损](src/main/resources/knowledge/damage.md) |
-| 发票在哪下载？ | 说明开具和下载入口 | [发票](src/main/resources/knowledge/invoice.md) |
-| 能帮我订酒店吗？ | 找不到店铺规则，建议联系人工客服 | 无命中，跳过生成 |
+| 在顾客端试一下 | 应当看到什么 |
+| --- | --- |
+| 鞋子不合脚，怎么退？ → 那第八天呢？ | 先说明 7 天申请要求，再说明超出列明时间，需核实例外 |
+| 怎么退款？ → 已经收到了 | 先询问订单状态，再给出收货后申请退货退款的步骤 |
+| 退货运费谁承担？ | 有退货文档，但没有运费条款，提示人工确认 |
+| 推荐一双适合慢跑的鞋 | 展示匹配的商品卡片。点击「选中并追问」后再问「42 码有现货吗？」 |
+| 云步轻跑鞋有 42 码吗？定制款能退吗？ | 分别核对规格和当前生效的定制退货规则。是否有现货由库存工具单独判断 |
+| 查一下 DEMO-1001 的物流 | 展示运输状态。后续可以接着问「那退款呢？」 |
+| DEMO-1002 退款进度 | 显示审核中。另可用 DEMO-1003 验证归属不符、DEMO-1004 验证查询超时 |
+| 我要转人工 | 生成本地模拟工单，等待坐席接入，停止自动答复 |
 
-## 模型模式与离线演示
+### 用两个标签页试一次人工接管
 
-两种模式共用 Spring AI 2.1.0、Spring Boot 4.2.0、同一条 Advisor 链和内存向量库。页面顶部标明当前模式。
+1. 顾客点击「转人工」。在另一页的坐席工作台点击「接入顾客」。
+2. 坐席搜索店铺规则，展开条款，点击「插入回复」，编辑后发送。顾客可继续追问，机器人保持静默。
+3. 坐席结束服务，顾客重置会话后可继续使用机器人。工作台显示已回答数、依据不足数、接入工单比例和平均处理耗时。
+4. 试用「问答维护」。录入「有礼盒包装吗？」和一条虚构规则，保存为草稿。审核发布后，以完全相同的问题在未选择商品的顾客端提问。移除后不再命中。每个浏览器会话最多 20 条。
+
+演示坐席与顾客共用浏览器会话。审核操作用于演示流程，没有独立的客服和审核员身份。重置对话会清空聊天与工单，保留本会话问答和统计。服务重启或会话过期会丢失这些临时数据。
+
+## 检索与工具调用
+
+```mermaid
+flowchart TD
+    A[顾客消息] --> B[常见敏感信息遮盖与消息去重]
+    B --> C{需要人工或已接管}
+    C -->|是| D[模拟人工工单]
+    C -->|否| E[会话内顺序处理]
+    E --> F[已审核问答精确匹配]
+    E --> G[商品与订单查询]
+    E --> H[政策问答]
+    G --> I[商品向量检索或只读工具]
+    H --> J[补全追问与改写检索词]
+    J --> K[向量召回和条款筛选]
+    K --> L{条款足以回答吗}
+    L -->|是| M[结合原问题和条款回答]
+    L -->|否| N[追问或建议人工确认]
+```
+
+- [政策问答](src/main/java/io/github/mengxiangsama/support/SupportAgent.java) 使用 `RetrievalAugmentationAdvisor`、`VectorStoreDocumentRetriever` 和 `ContextualQueryAugmenter`。改写用于检索，原问题保留给回答模型。只把通过[事实检查规则](src/main/java/io/github/mengxiangsama/support/PolicyEvidence.java)的条款放入回答依据。规则覆盖有限的中文表达，无法保证任意回答都正确。
+- [商品资料和版本化规则](src/main/resources/catalog/) 与[通用售后文档](src/main/resources/knowledge/) 分开索引。商品推荐按店铺、商品和规格筛选。定制条款按店铺、品类和生效时间选择。内存向量库在启动时重建。
+- [订单与库存](src/main/java/io/github/mengxiangsama/support/CommerceTools.java) 使用 Spring AI `@Tool`、`ToolCallback` 和 `ToolContext`。由服务端按意图选择并调用工具。演示身份固定为虚构的 demo 店铺顾客，工具检查订单归属，只返回查询字段。
+- [会话与排队](src/main/java/io/github/mengxiangsama/support/Conversation.java) 保存最近 40 条消息，每个会话最多排队 8 条，保留最近 64 个消息回执。处理时再次检查接管状态，丢弃迟到的机器人回答。队列和去重记录只在当前进程有效。追问支持部分退货期限、订单状态、指定商品和演示订单的上下文。
+- [图片咨询](src/main/java/io/github/mengxiangsama/support/PhotoSupport.java) 接受 JPEG 或 PNG，最大 2 MiB、1200 万像素。模型模式会重新编码图片，尝试判断商品是否明显破损，只有固定分类结果进入后续检索。识图不可用时引导补充文字。会话历史不保存图片内容。
+
+## 选择模式
 
 | 环节 | 默认 `demo` | `openai` |
 | --- | --- | --- |
-| 改写 | 根据本地词表补充主题词 | `RewriteQueryTransformer` 调用聊天模型改写 |
-| 向量 | 标题和问题映射到本地主题向量 | `OpenAiEmbeddingModel` 编码文档和检索词 |
-| 回答 | 摘录命中规则的正文 | 聊天模型根据原问题和证据生成回答 |
-| 无结果 | 提示联系人工 | 同样直接返回，不再调用回答模型 |
+| 改写 | 本地词表补充主题 | `RewriteQueryTransformer` 调用聊天模型 |
+| 向量 | 主题向量和商品特征 | `OpenAiEmbeddingModel` |
+| 政策回答 | 摘录证据或给出固定提示 | 依据充分时由聊天模型生成回答 |
+| 图片 | 提示补充文字 | 需要支持图片的聊天模型 |
+| 订单与坐席 | 本地模拟 | 仍为本地模拟 |
 
 要验证真实 AI 改写，请通过终端或运行环境安全注入 `OPENAI_API_KEY`，再启动模型模式。下面的 Bash 示例采用隐藏输入，避免密钥进入命令历史。
 
@@ -50,7 +84,7 @@ SUPPORT_MODE=openai java -jar target/spring-ai-customer-service-agent-0.1.0-SNAP
 unset OPENAI_API_KEY
 ```
 
-模型模式在启动时向配置的服务发送知识文档以生成向量，提问时发送问题、改写结果和命中资料，可能产生费用。只使用可信服务和可外发的数据。不要提交密钥、客户信息、订单记录或私有文档。默认仅监听本机，未包含生产环境需要的鉴权和限流。
+模型模式在启动时向配置的服务发送知识文档以生成向量，提问时发送问题、改写结果、命中资料和主动上传的图片，可能产生费用。只使用可信服务和可外发的数据。不要提交密钥、客户信息、订单记录或私有文档。默认仅监听本机，未包含生产环境需要的鉴权和限流。
 
 | 环境变量 | 默认值 | 用途 |
 | --- | --- | --- |
@@ -62,40 +96,30 @@ unset OPENAI_API_KEY
 | `RAG_THRESHOLD` | `0.45` | 最低相似度，取值大于 0 且不超过 1 |
 | `PORT` | `8080` | 本机服务端口 |
 
-## 一次问题如何处理
+文本脱敏仅覆盖部分常见手机号、订单号、邮箱、地址等格式。**图片像素不会自动打码**。请提前遮挡个人资料，不要使用真实订单或客户截图。接入真实商家前还需实现可信身份、角色权限、持久存储、数据保留策略及业务接口。
 
-```mermaid
-flowchart LR
-    A[顾客原话] --> B[改写检索问题]
-    B --> C[向量检索]
-    C --> D{有相关资料吗}
-    D -->|无| E[建议联系人工]
-    D -->|有| F[根据证据回答]
-    A --> F
-    F --> G[回答与来源]
-```
-
-1. [模型配置](src/main/java/io/github/mengxiangsama/support/ModelConfiguration.java) 为改写单独创建一个无检索 Advisor 的 ChatClient，避免递归检索。要求保留否定词、时间和发货状态。
-2. [SupportAgent](src/main/java/io/github/mengxiangsama/support/SupportAgent.java) 用 `RetrievalAugmentationAdvisor` 串起改写、`VectorStoreDocumentRetriever` 和 `ContextualQueryAugmenter`。改写只用于检索，生成时依旧看到顾客原话。
-3. [EvidenceAdvisor](src/main/java/io/github/mengxiangsama/support/EvidenceAdvisor.java) 在检索之后检查文档。无命中时直接返回固定提示。来源取自本次检索上下文，文件名和分数由程序提供。
-4. [KnowledgeBase](src/main/java/io/github/mengxiangsama/support/KnowledgeBase.java) 启动时从 Markdown 重建 `SimpleVectorStore`。每份短文为一个片段，首行写一级标题，其余为正文。新增主题时同步扩展 [离线词表](src/main/java/io/github/mengxiangsama/support/DemoModels.java) 和测试。
-
-相似度表示向量间的接近程度，不能当作回答正确率。演示词表只覆盖有限表达。更换模型或文档后应针对命中、误命中和无依据问题重新测试阈值。
-
-## 调用 API
+## API 与验证
 
 ```bash
 curl http://127.0.0.1:8080/api/info
 
 curl http://127.0.0.1:8080/api/ask \
   -H 'Content-Type: application/json' \
-  -d '{"question":"钱退到哪了，多久能到？"}'
+  -d '{"question":"退货运费谁承担？","messageId":"example-1"}'
 ```
 
-`GET /api/info` 返回运行模式和文档数。单轮 `POST /api/ask` 接收 1 至 500 个字符，返回 `mode`、`question`、`rewrittenQuery`、`answer` 和 `sources`。每条来源包含 `title`、`source`、`score`、`excerpt`。无命中时返回空数组。无效问题返回 HTTP 400，模型或检索服务异常返回 HTTP 503。
+多轮 API 调用需复用同一浏览器会话或 HTTP 客户端的 cookie。每条新消息分配新的 `messageId`。网络失败重试时保持原 ID 和请求内容。重复使用同一 ID 提交不同内容会返回 HTTP 409。
 
-## 验证与参考
+| 接口 | 说明 |
+| --- | --- |
+| `GET /api/info` | 运行模式和通用政策文档数 |
+| `POST /api/ask` | 提交 `question`（最多 500 字），可附 `messageId`、`productId` 和 `image`（图片数据 URL） |
+| `GET /api/session` | 当前状态、工单、聊天记录、版本号 |
+| `POST /api/session/reset` | 提交空 JSON 对象，开始新对话 |
+| `GET /api/desk` | 当前会话、店铺规则、临时问答、服务统计 |
+| `POST /api/desk/action` | 使用 `ticketId` 和 `action` 接入、回复或结束，分别为 `ACCEPT`、`REPLY`、`CLOSE`，回复附带 `text` |
+| `POST /api/desk/faq` | `DRAFT` 提交 `question` 和 `answer`，`PUBLISH` 或 `REMOVE` 指定条目 `id` |
 
-运行 `mvn clean verify`。测试包含六类政策、退款与退货区分、多主题、并发隔离、空检索和输入校验。[本地模拟接口测试](src/test/java/io/github/mengxiangsama/support/OpenAiIntegrationTest.java) 验证模型请求顺序、改写文本进入向量检索、原问题与命中条款进入生成请求，以及无命中跳过生成。测试不向外部模型发送请求，真实模型的质量需要另行评估。
+回答包含 `status`、`answer`、`rewrittenQuery`、`sources`、`products` 等字段。回答状态区分已回答、需澄清、依据不足、等待接管、人工服务和已结束。相似度表示向量接近程度，不能理解为回答正确率。
 
-可对照 Spring AI 官方文档阅读 [ChatClient](https://docs.spring.io/spring-ai/reference/api/chatclient.html)、[Advisor 执行顺序](https://docs.spring.io/spring-ai/reference/api/advisors.html) 和 [模块化 RAG](https://docs.spring.io/spring-ai/reference/api/retrieval-augmented-generation.html)。
+执行 `mvn clean verify` 运行全部测试。单独执行 `mvn -Dtest=RagEvaluationTest test` 可检查[固定问题集](src/test/resources/rag-evaluation.json)的回答、证据、拒答和追问。各项统计只描述样例表现。模型请求、向量化和图片分类由本地模拟接口验证，真实模型质量需单独评估。

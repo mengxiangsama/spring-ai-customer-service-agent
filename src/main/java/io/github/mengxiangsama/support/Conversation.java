@@ -33,9 +33,18 @@ class Conversation {
     private record Pending(String id, String question, String product, String photo, Receipt receipt) {}
 
     private static final int MAX_PENDING = 8;
+    private static final Pattern CLAUSE = Pattern.compile("[，,。！？!?；;\\r\\n]+");
+    private static final Pattern CANCEL_HANDOFF = Pattern.compile(
+            "(?:不要|不用|不想|不需要|别|无需|取消|不转).{0,6}(?:人工|真人)|^(?:算了|不用了|先?别转了|取消转接)$");
+    private static final Pattern NEED_QUESTION = Pattern.compile("(?:请问)?我?需要.*吗");
     private static final Pattern REQUEST_HUMAN = Pattern.compile(
-            "(?:转(?:接)?(?:一下)?人工|(?:找|接通|叫|联系|我要|需要)(?:个|一下)?(?:真人|人工)|^(?:人工|真人)(?:客服|服务)?[！!。]?$)");
-    private static final Pattern NEGATIVE = Pattern.compile("(?:不要|不用|不想|无需|不需要|别|取消).{0,6}(?:人工|真人)");
+            "(?:你好|您好|那就|还是|现在|马上|请问)?"
+            + "(?:能不能|可不可以|能否|可以|能|我想要?|我要|我需要|我希望|需要|想要?)?"
+            + "(?:麻烦[你您]?|请[你您]?)?(?:给我|帮我|为我)?"
+            + "(?:转接?(?:到|给)?|接通|联系|换|找|叫|接入)?(?:一个|一位|个|位|一下|下)?"
+            + "(?:人工|真人)(?:客服|服务|坐席|专员)?"
+            + "(?:(?:帮我|来)?(?:处理|帮忙|解决|协助|接入|咨询|投诉)(?:一下|下)?(?:退款|退货|售后)?)?"
+            + "(?:可以吗|行吗|好吗|吧|吗|呢|谢谢)?");
 
     private final AnswerRouter router;
     private final FaqLibrary library = new FaqLibrary();
@@ -90,10 +99,10 @@ class Conversation {
             if (!saved.fingerprint().equals(fingerprint)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "同一消息编号不能用于不同内容");
             }
-            return saved.future();
+            return state == State.BOT ? saved.future() : CompletableFuture.completedFuture(stateNotice(question));
         }
 
-        boolean handoff = REQUEST_HUMAN.matcher(question).find() && !NEGATIVE.matcher(question).find();
+        boolean handoff = state == State.BOT && requestsHandoff(question);
         if (!handoff && state == State.BOT && queue.size() >= MAX_PENDING) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
         }
@@ -103,16 +112,19 @@ class Conversation {
             receipts.remove(receipts.keySet().stream().filter(key -> receipts.get(key).future().isDone())
                     .findFirst().orElseThrow());
         }
-        if (state != State.BOT || handoff) {
-            if (state != State.CLOSED && (!handoff || state == State.BOT)) {
+        if (handoff) {
+            ticketId = "CS-" + UUID.randomUUID().toString().substring(0, 8);
+            handoffs++;
+            state = State.WAITING;
+            // Deliver earlier queued messages before recording the transfer request.
+            interruptBot();
+        }
+        if (state != State.BOT) {
+            if (state != State.CLOSED) {
                 add("customer", question, image != null, null);
             }
-            if (state == State.BOT) {
-                ticketId = "CS-" + UUID.randomUUID().toString().substring(0, 8);
-                handoffs++;
-                state = State.WAITING;
+            if (handoff) {
                 add("system", "已加入本地模拟队列，等待人工接入。", false, null);
-                interruptBot();
             }
             receipt.future().complete(stateNotice(question));
         } else {
@@ -120,6 +132,21 @@ class Conversation {
             startNext();
         }
         return receipt.future();
+    }
+
+    private static boolean requestsHandoff(String question) {
+        // A customer may change their mind. Honor the last explicit request or cancellation.
+        String[] clauses = CLAUSE.split(question.replaceAll("\\h+", ""));
+        for (int i = clauses.length - 1; i >= 0; i--) {
+            String clause = clauses[i];
+            if (CANCEL_HANDOFF.matcher(clause).find()) {
+                return false;
+            }
+            if (REQUEST_HUMAN.matcher(clause).matches() && !NEED_QUESTION.matcher(clause).matches()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void startNext() {

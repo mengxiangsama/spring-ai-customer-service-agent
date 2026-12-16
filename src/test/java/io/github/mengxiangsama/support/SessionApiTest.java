@@ -113,6 +113,34 @@ class SessionApiTest {
         }
     }
 
+    @Test
+    void handoffWordsInFollowUpsNeverHideCustomerMessagesFromTheDesk() throws Exception {
+        try (var customer = customer()) {
+            var logistics = ask(customer, "不转人工，帮我查一下 DEMO-1001 的物流");
+            assertThat(logistics.path("answer").asString()).contains("运输中");
+            ask(customer, "请转人工");
+            String ticket = call(customer, "session", null, 200).path("ticketId").asString();
+            var waiting = Map.of("messageId", "waiting", "question", "请转人工，还有一个包裹破损了");
+            var human = Map.of("messageId", "human", "question", "我已联系人工，请核实外包装破损");
+            assertThat(call(customer, "ask", waiting, 200).path("status").asString()).isEqualTo("HANDOFF_REQUESTED");
+            call(customer, "desk/action", Map.of("action", "ACCEPT", "ticketId", ticket), 200);
+            assertThat(call(customer, "ask", human, 200).path("status").asString()).isEqualTo("HUMAN");
+            for (var retry : java.util.List.of(waiting, human)) {
+                assertThat(call(customer, "ask", retry, 200).path("status").asString()).isEqualTo("HUMAN");
+            }
+            call(customer, "ask", Map.of("messageId", "waiting", "question", "改过的留言"), 409);
+            var desk = call(customer, "desk", null, 200);
+            assertThat(desk.at("/session/ticketId").asString()).isEqualTo(ticket);
+            assertThat(desk.at("/stats/handoffs").asInt()).isOne();
+            assertThat(desk.at("/stats/questions").asInt()).isOne();
+            assertThat(desk.at("/session/messages").valueStream()
+                    .filter(message -> message.path("role").asString().equals("customer"))
+                    .map(message -> message.path("text").asString()).toList())
+                    .containsExactly("不转人工，帮我查一下 DEMO-1001 的物流", "请转人工",
+                            waiting.get("question"), human.get("question"));
+        }
+    }
+
     private HttpClient customer() {
         return HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build();
     }

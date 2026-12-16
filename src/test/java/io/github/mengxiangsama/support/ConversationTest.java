@@ -6,6 +6,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.web.server.ResponseStatusException;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,6 +39,8 @@ class ConversationTest {
         var queued = send("two", "问题二");
         send("three", "转人工").get(2, TimeUnit.SECONDS);
         var ticket = chat.snapshot().ticketId();
+        assertThat(chat.snapshot().messages()).extracting(Conversation.Message::text)
+                .startsWith("问题一", "问题二", "转人工");
         send("four", "我要转人工").join();
         assertThat(chat.snapshot().ticketId()).isEqualTo(ticket);
         assertThat(chat.stats().handoffs()).isOne();
@@ -79,11 +83,48 @@ class ConversationTest {
         assertThat(chat.snapshot().messages()).hasSize(2);
     }
 
-    @Test
-    void doesNotTransferOverAnExplicitRefusal() {
+    @ParameterizedTest
+    @ValueSource(strings = {"不需要转人工", "不转人工，查一下物流", "不要帮我转人工", "先别转人工",
+            "退货需要人工审核吗？", "我已联系人工客服，售后单在哪查？", "这个问题必须找人工吗？",
+            "怎么联系人工客服？", "我不想找人工，请告诉我退款步骤", "人工客服几点上班？",
+            "转人工，算了，不用转人工了", "转人工，先别转了，查下物流", "需要转人工吗？"})
+    void ordinaryQuestionsAndRefusalsDoNotOpenATicket(String text) {
         router.release.countDown();
-        assertThat(send("one", "不需要转人工").join().status()).isEqualTo("ANSWERED");
+        assertThat(send("one", text).join().status()).isEqualTo("ANSWERED");
         assertThat(chat.snapshot().state()).isEqualTo(Conversation.State.BOT);
+        assertThat(chat.stats().handoffs()).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"转人工", "人工客服", "转一下人工", "找真人", "我需要人工客服", "请转到人工客服",
+            "能帮我转接人工客服吗？", "找个真人帮忙", "麻烦转人工，商品破了",
+            "商品破损了，请帮我转人工处理", "不用查了，还是转人工吧", "需要转人工", "请 转 人 工",
+            "不用转人工了，还是帮我转人工吧", "请帮我转人工咨询一下", "我要找人工客服投诉",
+            "转人工帮我处理一下", "我想转人工处理退款"})
+    void directRequestsBypassTheRobot(String text) {
+        router.release.countDown();
+        assertThat(send("one", text).join().status()).isEqualTo("HANDOFF_REQUESTED");
+        assertThat(chat.snapshot().state()).isEqualTo(Conversation.State.WAITING);
+        assertThat(router.calls).isEmpty();
+        assertThat(chat.snapshot().messages().getFirst().text()).isEqualTo(text);
+    }
+
+    @Test
+    void replayReflectsCurrentTicketStateWithoutReplayingAnOldAnswer() {
+        router.release.countDown();
+        assertThat(send("old", "物流").join().status()).isEqualTo("ANSWERED");
+        send("transfer", "转人工").join();
+        var ticket = chat.snapshot().ticketId();
+        assertThat(send("old", "物流").join().status()).isEqualTo("HANDOFF_REQUESTED");
+        chat.action(new Conversation.Action("ACCEPT", null, ticket));
+        var before = chat.snapshot();
+        assertThat(send("transfer", "转人工").join().status()).isEqualTo("HUMAN");
+        assertThat(send("old", "物流").join().status()).isEqualTo("HUMAN");
+        assertThatThrownBy(() -> send("old", "另一条消息")).isInstanceOf(ResponseStatusException.class);
+        assertThat(chat.snapshot()).isEqualTo(before);
+        chat.action(new Conversation.Action("CLOSE", null, ticket));
+        assertThat(send("old", "物流").join().status()).isEqualTo("CLOSED");
+        assertThat(router.calls).containsExactly("物流");
     }
 
     private CompletableFuture<AnswerRouter.Reply> send(String id, String text) {

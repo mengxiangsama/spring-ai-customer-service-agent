@@ -117,5 +117,29 @@
     "evidence": {"returns.md": "退货退款"},
     "required": ["申请售后", "退货退款", "保持商品完好"],
     "forbidden": ["到账", "原路退回", "已经退款"]
+  },
+  {
+    "previous": "怎么退款？",
+    "question": "已发货但未签收",
+    "searchTerms": ["未签收", "申请退款"],
+    "status": "INSUFFICIENT_EVIDENCE",
+    "evidence": {},
+    "required": ["签收前", "退款办理流程", "人工客服"],
+    "forbidden": ["寄回", "签收后 7 天", "申请售后", "已退款"]
+  },
+  {
+    "question": "没有收到货，怎么退款？",
+    "status": "INSUFFICIENT_EVIDENCE",
+    "evidence": {},
+    "required": ["签收前", "人工客服"],
+    "forbidden": ["7 天内", "寄回", "填写运单号"]
+  },
+  {
+    "previous": "怎么退款？",
+    "question": "我还没收到退款",
+    "status": "ANSWERED",
+    "evidence": {"refund.md": "退款进度"},
+    "required": ["退款进度", "人工客服"],
+    "forbidden": ["寄回", "申请售后", "已经到账", "已为您退款"]
   }
 ]

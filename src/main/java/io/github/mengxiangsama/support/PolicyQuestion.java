@@ -9,8 +9,25 @@ final class PolicyQuestion {
             "(?:那|如果|要是|已经|现在|到了|是|签收后?|收货后?|收到后?)*第?" + DAY
                     + "[天日](?:了|呢|还能退吗|能退吗|怎么办|可以吗)*[?？。!！]*");
     private static final Pattern RECEIVED_DAY = Pattern.compile("(?:签收|收货|收到)(?:后|已经|的)*第?" + DAY + "[天日]");
+
+    enum Delivery { UNKNOWN, BEFORE_RECEIPT, RECEIVED }
+
+    private static final String NEGATIVE = "(?:未曾?|没(?:有)?)";
+    private static final String PARCEL = "(?:签收|收货|收到(?:快递|包裹|商品|货物|货|东西)?)";
+    private static final String DISPATCH = "(?:已(?:经)?发货了?|刚发货了?|发货了)";
+    private static final Pattern NOT_DELIVERED = Pattern.compile(NEGATIVE + "(?:发货|" + PARCEL + "|发(?!票)(?=怎么|$))");
+    private static final String IN_TRANSIT = "(?:还在路上|还?在?运输中|派送中|签收前)";
+    private static final Pattern SHIPPED = Pattern.compile(DISPATCH + "|" + IN_TRANSIT);
+    private static final Pattern REFUND_PAYMENT = Pattern.compile(
+            "收到(?:了)?退款|退款(?:我|一直|到现在|至今|还|仍然|仍|也|都)*" + NEGATIVE + "收到(?!货|商品|快递|包裹)");
+
+    // Accept a short status reply, optionally combining dispatch with non-receipt.
+    // Requiring the whole reply to match keeps a change of subject out of the refund flow.
     private static final Pattern ORDER_REPLY = Pattern.compile(
-            "(?:我|这单|订单|商品|还|已经|刚|是)*(?:没发货|未发货|没发|发货了|已发货|未签收|没收到|未收到|已签收|签收|已收货|收货|收到货|收到了|已收到)"
+            "(?:我|我的|这单|订单|商品|包裹|快递|这件商品){0,2}(?:还|仍|尚|刚刚?|已经|是)?"
+                    + "(?:" + NEGATIVE + "发货?|" + DISPATCH + "|" + IN_TRANSIT + "|"
+                    + "(?:" + DISPATCH + "(?:但(?:是)?|可是|不过)?(?:还|仍|尚)?)?"
+                    + "(?:已(?:经)?|" + NEGATIVE + ")?" + PARCEL + ")"
                     + "(?:了|呢|怎么办|怎么退)*[?？。!！]*");
 
     static String complete(String question, String previous) {
@@ -19,15 +36,21 @@ final class PolicyQuestion {
         }
         String compact = compact(question);
         var day = DAY_REPLY.matcher(compact);
-        if (day.matches() && asksReturn(previous)) {
+        if (day.matches() && canFollowUpReturn(previous)) {
             String product = previous.contains("鞋") ? "鞋子" : "商品";
             String reason = previous.contains("不合脚") ? "不合脚" : "";
             return product + reason + "，签收第" + day.group(1) + "天还能申请退货吗？";
         }
         if (ORDER_REPLY.matcher(compact).matches() && asksRefundSteps(previous)) {
-            return compact.replaceAll("[?？。!！]+$", "") + "，怎么申请退款？";
+            return compact.replaceFirst("(?:怎么退|怎么办)?[?？。!！]*$", "") + "，怎么申请退款？";
         }
         return question;
+    }
+
+    private static boolean canFollowUpReturn(String previous) {
+        Delivery state = delivery(previous);
+        return state != Delivery.BEFORE_RECEIPT
+                && (asksReturn(previous) || (state == Delivery.RECEIVED && asksRefundSteps(previous)));
     }
 
     static boolean needsDayContext(String question) {
@@ -63,12 +86,23 @@ final class PolicyQuestion {
 
     static boolean asksRefundSteps(String text) {
         return has(text, "退款", "退钱", "退回钱")
+                && !REFUND_PAYMENT.matcher(text).find()
                 && !has(text, "到账", "进度", "到哪", "原路", "退到", "多久", "何时", "时间", "几天", "提现", "成功");
     }
 
-    static boolean received(String text) {
-        return has(text, "收到", "已收货", "签收", "收货了", "收货后")
-                && !has(text, "没收到", "未收到", "未签收", "没签收", "未收货", "没收货");
+    static Delivery delivery(String text) {
+        String status = compact(text);
+        // A refund reaching the buyer is not a parcel reaching the buyer.
+        if (REFUND_PAYMENT.matcher(status).find()) {
+            return Delivery.UNKNOWN;
+        }
+        if (NOT_DELIVERED.matcher(status).find() || status.contains("签收前")) {
+            return Delivery.BEFORE_RECEIPT;
+        }
+        if (has(status, "收到", "已收货", "签收", "收货了", "收货后")) {
+            return Delivery.RECEIVED;
+        }
+        return SHIPPED.matcher(status).find() ? Delivery.BEFORE_RECEIPT : Delivery.UNKNOWN;
     }
 
     static boolean has(String text, String... terms) {

@@ -32,8 +32,10 @@ final class DemoModels implements EmbeddingModel {
 
     static Query rewrite(Query query) {
         String text = query.text();
-        String search = PolicyQuestion.asksReturn(text) || (PolicyQuestion.asksRefundSteps(text)
-                && PolicyQuestion.received(text)) ? "退货 " + text : text;
+        var delivery = PolicyQuestion.delivery(text);
+        boolean returnPolicy = delivery != PolicyQuestion.Delivery.BEFORE_RECEIPT && (PolicyQuestion.asksReturn(text)
+                || (PolicyQuestion.asksRefundSteps(text) && delivery == PolicyQuestion.Delivery.RECEIVED));
+        String search = returnPolicy ? "退货 " + text : text;
         var matches = TOPICS.stream().filter(topic -> topic.matches(search)).map(Topic::keywords).toList();
         if (matches.isEmpty()) {
             return query;

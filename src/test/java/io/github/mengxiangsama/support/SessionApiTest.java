@@ -99,6 +99,20 @@ class SessionApiTest {
         }
     }
 
+    @Test
+    void refundFollowUpsUseTheLatestDeliveryState() throws Exception {
+        try (var customer = customer()) {
+            assertThat(ask(customer, "怎么退款？").path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            var pending = ask(customer, "已发货但未签收");
+            assertThat(pending.path("rewrittenQuery").asString()).contains("未签收", "退款");
+            assertThat(pending.path("sources").size()).isZero();
+            assertThat(pending.path("answer").asString()).contains("人工").doesNotContain("寄回");
+            var received = ask(customer, "已经收到了");
+            assertThat(received.at("/sources/0/source").asString()).isEqualTo("returns.md");
+            assertThat(ask(customer, "那第八天呢？").path("answer").asString()).contains("超过", "例外");
+        }
+    }
+
     private HttpClient customer() {
         return HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build();
     }

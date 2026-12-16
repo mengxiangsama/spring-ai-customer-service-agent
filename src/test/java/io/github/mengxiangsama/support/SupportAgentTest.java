@@ -69,6 +69,46 @@ class SupportAgentTest {
         assertThat(received.sources()).extracting(SupportAgent.Source::source).containsExactly("returns.md");
     }
 
+    @ParameterizedTest
+    @CsvSource({"还没收到货", "还没有收到货", "已发货但未签收", "已经发货，还没收到货", "未发货", "我还没签收", "还在路上", "快递派送中"})
+    void preservesPendingDeliveryInRefundFollowUps(String state) {
+        var result = agent.ask(state, "怎么退款？");
+        assertThat(result.standaloneQuestion()).contains(state.replace("，", ""), "申请退款");
+        assertThat(result.rewrittenQuery()).contains("退款");
+        assertThat(result.status()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        assertThat(result.answer()).contains("退款办理流程", "人工").doesNotContain("寄回", "7 天", "已退款");
+        assertThat(result.sources()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"没有收到货，怎么退款？", "已发货，还没收到货，怎么退？", "未签收怎么退货？",
+            "商品还没发货，能退货退款吗？", "没有发货可以退吗？", "还没收到就要我寄回吗？", "签收前可以退款吗？"})
+    void returnKeywordsDoNotOverrideExplicitNonReceipt(String question) {
+        var result = agent.ask(question);
+        assertThat(result.status()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        assertThat(result.sources()).isEmpty();
+        assertThat(result.answer()).contains("人工").doesNotContain("签收后 7 天", "申请售后", "寄回");
+        assertThat(agent.ask("那第八天呢", result.standaloneQuestion()).status())
+                .isEqualTo("NEEDS_CLARIFICATION");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"还没收到退款", "我没有收到退款，怎么办？", "退款还没收到", "退款一直没有收到"})
+    void missingRefundIsAboutPaymentAndNotParcelDelivery(String question) {
+        var result = agent.ask(question, "怎么退款？");
+        assertThat(result.standaloneQuestion()).isEqualTo(question);
+        assertThat(result.status()).isEqualTo("ANSWERED");
+        assertThat(result.sources()).extracting(SupportAgent.Source::source).containsExactly("refund.md");
+        assertThat(result.answer()).contains("退款进度", "人工").doesNotContain("寄回", "签收后", "已为您退款");
+    }
+
+    @Test
+    void refundFollowUpDoesNotSwallowAnUnrelatedQuestion() {
+        var result = agent.ask("没收到货，想改收件地址", "怎么退款？");
+        assertThat(result.standaloneQuestion()).doesNotContain("申请退款");
+        assertThat(result.sources()).extracting(SupportAgent.Source::source).containsExactly("address.md");
+    }
+
     @Test
     void paymentTimingExplainsGeneralPolicyWithoutInventingPaymentStatus() {
         var result = agent.ask("钱退到哪了，多久能到？");

@@ -23,6 +23,8 @@ java -jar target/spring-ai-customer-service-agent-0.1.0-SNAPSHOT.jar
 | --- | --- |
 | 鞋子不合脚，怎么退？ → 那第八天呢？ | 先说明 7 天申请要求，再说明超出列明时间，需核实例外 |
 | 怎么退款？ → 已经收到了 | 先询问订单状态，再给出收货后申请退货退款的步骤 |
+| 怎么退款？ → 已发货但未签收 | 保留未签收条件。现有规则缺少签收前退款步骤，提示人工核实，避免引导顾客寄回未收到的商品 |
+| 我还没收到退款 | 解释到账时效和查询进度的入口，不断言该笔退款已完成 |
 | 退货运费谁承担？ | 有退货文档，但没有运费条款，提示人工确认 |
 | 推荐一双适合慢跑的鞋 | 展示匹配的商品卡片。点击「选中并追问」后再问「42 码有现货吗？」 |
 | 云步轻跑鞋有 42 码吗？定制款能退吗？ | 分别核对规格和当前生效的定制退货规则。是否有现货由库存工具单独判断 |
@@ -58,7 +60,7 @@ flowchart TD
     L -->|否| N[追问或建议人工确认]
 ```
 
-- [政策问答](src/main/java/io/github/mengxiangsama/support/SupportAgent.java) 使用 `RetrievalAugmentationAdvisor`、`VectorStoreDocumentRetriever` 和 `ContextualQueryAugmenter`。改写用于检索，原问题保留给回答模型。只把通过[事实检查规则](src/main/java/io/github/mengxiangsama/support/PolicyEvidence.java)的条款放入回答依据。规则覆盖有限的中文表达，无法保证任意回答都正确。
+- [政策问答](src/main/java/io/github/mengxiangsama/support/SupportAgent.java) 使用 `RetrievalAugmentationAdvisor`、`VectorStoreDocumentRetriever` 和 `ContextualQueryAugmenter`。改写用于检索，原问题保留给回答模型。退货或退款问题中，如果改写丢失了已识别的未收货条件，检索会改用补全后的原问题。即使命中签收后的退货条款，也不会把它当作签收前的退款依据。只把通过[事实检查规则](src/main/java/io/github/mengxiangsama/support/PolicyEvidence.java)的条款放入回答依据。规则覆盖有限的中文表达，无法保证任意回答都正确。
 - [商品资料和版本化规则](src/main/resources/catalog/) 与[通用售后文档](src/main/resources/knowledge/) 分开索引。商品推荐按店铺、商品和规格筛选。定制条款按店铺、品类和生效时间选择。内存向量库在启动时重建。
 - [订单与库存](src/main/java/io/github/mengxiangsama/support/CommerceTools.java) 使用 Spring AI `@Tool`、`ToolCallback` 和 `ToolContext`。由服务端按意图选择并调用工具。演示身份固定为虚构的 demo 店铺顾客，工具检查订单归属，只返回查询字段。
 - [会话与排队](src/main/java/io/github/mengxiangsama/support/Conversation.java) 保存最近 40 条消息，每个会话最多排队 8 条，保留最近 64 个消息回执。处理时再次检查接管状态，丢弃迟到的机器人回答。队列和去重记录只在当前进程有效。追问支持部分退货期限、订单状态、指定商品和演示订单的上下文。

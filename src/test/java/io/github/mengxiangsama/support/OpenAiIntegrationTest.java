@@ -37,6 +37,7 @@ class OpenAiIntegrationTest {
     private static final String QUESTION = "鞋小了，能寄回去吗？";
     private static final String REWRITE = "鞋类尺码偏小 退货申请时限与寄回流程";
     private static final String POLICY = "签收后 7 天内";
+    private static final String UNRECEIVED = "没有收到货，怎么退款？";
     private static final String UNKNOWN = "你们能代订酒店吗？";
     private static final String ANSWER = "请在签收后 7 天内从订单页面申请退货。";
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -112,6 +113,19 @@ class OpenAiIntegrationTest {
     }
 
     @Test
+    void wrongModelRewriteCannotTurnAnUnreceivedParcelIntoAReturn(@LocalServerPort int port) throws Exception {
+        // The rewrite drops the negation. Even the fallback search retrieves a misleading document.
+        var result = ask(port, UNRECEIVED);
+        assertThat(calls).satisfiesExactly(
+                rewrite -> assertThat(rewrite).contains(UNRECEIVED),
+                search -> assertThat(search).isEqualTo(UNRECEIVED));
+        assertThat(result.path("rewrittenQuery").asString()).isEqualTo(UNRECEIVED);
+        assertThat(result.path("status").asString()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        assertThat(result.path("sources").size()).isZero();
+        assertThat(result.path("answer").asString()).contains("人工").doesNotContain(POLICY, "寄回");
+    }
+
+    @Test
     void masksContactDetailsBeforeRewriteEmbeddingAndGeneration(@LocalServerPort int port) throws Exception {
         String phone = "1" + "00".repeat(5);
         String order = "AB" + "1234".repeat(3);
@@ -161,8 +175,8 @@ class OpenAiIntegrationTest {
         for (var input : request.path("input")) {
             String text = input.asString();
             calls.add(text);
-            // Only the rewrite points in the same direction as the return policy.
-            boolean match = text.equals(REWRITE) || text.contains(POLICY);
+            // Simulate a high-similarity return policy even for a pre-delivery refund request.
+            boolean match = text.equals(REWRITE) || text.equals(UNRECEIVED) || text.contains(POLICY);
             float[] vector = match ? new float[]{1, 0} : new float[]{0, 1};
             if (text.equals("代订酒店")) {
                 vector = new float[]{-1, 0};

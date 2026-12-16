@@ -57,7 +57,14 @@ class SupportAgent {
                 .order(100)
                 .queryTransformers(query -> {
                     String standalone = (String) query.context().get(STANDALONE);
-                    var rewritten = models.rewrite().transform(query.mutate().text(standalone).build());
+                    var input = query.mutate().text(standalone).build();
+                    var rewritten = models.rewrite().transform(input);
+                    // Never let a rewrite erase a known delivery constraint on a return.
+                    if ((PolicyQuestion.asksReturn(standalone) || PolicyQuestion.asksRefundSteps(standalone))
+                            && PolicyQuestion.delivery(standalone) == PolicyQuestion.Delivery.BEFORE_RECEIPT
+                            && PolicyQuestion.delivery(rewritten.text()) != PolicyQuestion.Delivery.BEFORE_RECEIPT) {
+                        rewritten = input;
+                    }
                     query.context().put(SEARCH_QUERY, rewritten.text());
                     return rewritten;
                 })

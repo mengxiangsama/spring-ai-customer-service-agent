@@ -33,10 +33,11 @@ record PolicyEvidence(String status, String reply, List<Document> sources, List<
 
         boolean returns = PolicyQuestion.asksReturn(question);
         boolean steps = PolicyQuestion.asksRefundSteps(question);
-        if (steps && !returns && !PolicyQuestion.received(question)) {
-            if (has(question, "未发货", "没发", "已发货", "发货了", "未收到", "未签收", "没收到", "没签收")) {
-                return insufficient("现有资料没有说明这种订单状态下的退款办理流程，请联系人工客服核实。", candidates);
-            }
+        var delivery = PolicyQuestion.delivery(question);
+        if ((returns || steps) && delivery == PolicyQuestion.Delivery.BEFORE_RECEIPT) {
+            return insufficient("现有店铺规则没有说明签收前的退款办理流程，请联系人工客服核实。", candidates);
+        }
+        if (steps && !returns && delivery == PolicyQuestion.Delivery.UNKNOWN) {
             return clarify("请问商品还未发货、已发货但未签收，还是已经收到想退货？请先确认订单状态。", candidates);
         }
 

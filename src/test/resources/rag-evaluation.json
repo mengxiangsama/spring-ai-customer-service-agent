@@ -56,6 +56,41 @@
     "forbidden": ["买家承担", "商家承担", "卖家承担", "运费全免", "申请售后"]
   },
   {
+    "previous": "退货运费谁承担？",
+    "question": "鞋子不合脚",
+    "searchTerms": ["鞋子不合脚", "退货运费"],
+    "status": "INSUFFICIENT_EVIDENCE",
+    "evidence": {},
+    "required": ["没有说明", "运费", "人工客服"],
+    "forbidden": ["请说明退货原因", "商家承担", "买家承担", "申请售后", "签收后"]
+  },
+  {
+    "previous": "寄回的邮费谁出？",
+    "question": "商品破损了",
+    "searchTerms": ["商品破损", "退货运费"],
+    "status": "INSUFFICIENT_EVIDENCE",
+    "evidence": {},
+    "required": ["没有说明", "运费", "人工客服"],
+    "forbidden": ["请说明退货原因", "商家承担", "上传照片", "补发"]
+  },
+  {
+    "previous": "鞋子不合脚怎么退？",
+    "question": "那运费呢？",
+    "searchTerms": ["鞋子不合脚", "退货运费"],
+    "status": "INSUFFICIENT_EVIDENCE",
+    "evidence": {},
+    "required": ["没有说明", "运费", "人工客服"],
+    "forbidden": ["请说明退货原因", "买家承担", "申请售后"]
+  },
+  {
+    "previous": "退货运费谁承担？",
+    "question": "那第八天呢？",
+    "status": "NEEDS_CLARIFICATION",
+    "evidence": {},
+    "required": ["请补充"],
+    "forbidden": ["超过", "7 天", "一律"]
+  },
+  {
     "question": "退款成功以后可以提现吗？",
     "status": "INSUFFICIENT_EVIDENCE",
     "evidence": {},

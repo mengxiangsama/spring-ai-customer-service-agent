@@ -34,6 +34,9 @@ final class PolicyQuestion {
         if (previous == null || previous.isBlank()) {
             return question;
         }
+        if (ReturnPostage.mentionsFee(previous) || ReturnPostage.mentionsFee(question)) {
+            return ReturnPostage.complete(question, previous);
+        }
         String compact = compact(question);
         var day = DAY_REPLY.matcher(compact);
         if (day.matches() && canFollowUpReturn(previous)) {
@@ -114,7 +117,7 @@ final class PolicyQuestion {
         return false;
     }
 
-    private static String compact(String question) {
+    static String compact(String question) {
         return question.replaceAll("[\\s，,]", "");
     }
 

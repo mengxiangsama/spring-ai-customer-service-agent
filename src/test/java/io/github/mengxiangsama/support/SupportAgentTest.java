@@ -127,6 +127,59 @@ class SupportAgentTest {
     }
 
     @Test
+    void aNegatedReasonCannotBecomeAPositiveCondition() {
+        var result = agent.ask("那运费呢？", "商品没有破损，怎么退货？");
+        assertThat(result.rewrittenQuery()).contains("没有破损", "退货运费");
+        assertThat(result.status()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        assertThat(ReturnPostage.preservesQuestion(result.standaloneQuestion(), "商品破损，退货运费谁承担？")).isFalse();
+        var terms = new Document("运费规则\n质量问题退货运费由商家承担。");
+        var unsupported = PolicyEvidence.evaluate("不是质量问题，退货运费谁承担？", List.of(terms));
+        assertThat(unsupported.sources()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"退货运费由买家先行垫付。", "退货运费由顾客支付后再报销。", "退货运费不由商家承担。",
+            "退货运费由谁承担需联系客服核实。", "商品破损时退货运费由商家承担。"})
+    void aPaymentStepOrUnconfirmedConditionDoesNotEstablishLiability(String clause) {
+        var terms = new Document("运费规则\n" + clause);
+        var result = PolicyEvidence.evaluate("退货运费谁承担？", List.of(terms));
+        assertThat(result.status()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        assertThat(result.sources()).isEmpty();
+    }
+
+    @Test
+    void returnPostageEvidenceMustApplyToTheCustomersReason() {
+        var terms = new Document("运费说明\n发货运费由卖家承担。商品破损时退货运费由商家承担。");
+        var mismatch = PolicyEvidence.evaluate("鞋子不合脚，退货运费谁承担？", List.of(terms));
+        assertThat(mismatch.status()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        assertThat(mismatch.sources()).isEmpty();
+        var supported = PolicyEvidence.evaluate("商品破损，退货运费谁承担？", List.of(terms));
+        assertThat(supported.sources()).singleElement().satisfies(source ->
+                assertThat(source.getText()).isEqualTo("运费说明\n商品破损时退货运费由商家承担。"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"退货运费谁承担？, 因为鞋子太小了", "退货邮费谁出？, 尺码不合适",
+            "寄回的费用谁承担？, 发错货了", "退货快递费谁付？, 商品破损",
+            "退货运费谁承担？, 鞋小了", "退货运费谁承担？, 质量有问题"})
+    void reasonOnlyReplyKeepsThePostageQuestion(String question, String reason) {
+        var result = agent.ask(reason, question);
+        assertThat(result.question()).isEqualTo(reason);
+        assertThat(result.standaloneQuestion()).contains("退货运费", reason.replace("因为", "").replace("了", ""));
+        assertThat(result.status()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        assertThat(result.sources()).isEmpty();
+        assertThat(result.answer()).contains("运费", "人工").doesNotContain("请说明退货原因");
+    }
+
+    @Test
+    void postageFollowUpsDoNotOverrideIndependentQuestions() {
+        for (String topic : List.of("鞋子不合脚怎么退？", "破损了怎么办？", "怎么退款？", "快递没更新")) {
+            assertThat(agent.ask(topic, "退货运费谁承担？").standaloneQuestion()).isEqualTo(topic);
+        }
+        assertThat(agent.ask("鞋子不合脚", "下单运费多少？").standaloneQuestion()).isEqualTo("鞋子不合脚");
+    }
+
+    @Test
     void onlyTheSupportingPassageOfARelatedDocumentIsCited() {
         var terms = new Document("退货规则\n商品需保持完好。退货运费由商家承担。请保留包装。");
         var unrelated = new Document("退款去向\n款项原路退回。");

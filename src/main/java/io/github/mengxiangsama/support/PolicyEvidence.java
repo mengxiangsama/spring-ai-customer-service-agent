@@ -26,9 +26,9 @@ record PolicyEvidence(String status, String reply, List<Document> sources, List<
             return select(candidates, line -> has(line, "提现", "取现"),
                     "现有店铺规则没有说明提现条件，无法确认能否提现。请联系人工客服核实。");
         }
-        if (has(question, "运费", "邮费", "快递费", "寄回费用", "寄回的费用")) {
-            return select(candidates, line -> has(line, "运费", "邮费", "快递费") && has(line, "承担", "自付", "垫付", "支付"),
-                    "现有店铺规则没有说明运费由谁承担。请说明退货原因，或联系人工客服确认费用。");
+        if (ReturnPostage.mentionsFee(question)) {
+            return select(candidates, line -> ReturnPostage.supports(question, line),
+                    ReturnPostage.missingEvidence(question));
         }
 
         boolean returns = PolicyQuestion.asksReturn(question);

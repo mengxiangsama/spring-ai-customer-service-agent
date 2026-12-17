@@ -20,6 +20,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.annotation.DirtiesContext;
@@ -125,6 +127,24 @@ class OpenAiIntegrationTest {
         assertThat(result.path("answer").asString()).contains("人工").doesNotContain(POLICY, "寄回");
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "鞋子不合脚，退货运费谁承担？, 鞋子不合脚，退货运费谁承担？",
+            "商品破损，退货运费谁承担？, 商品破损，退货运费谁承担？",
+            "尺码偏大，寄回的邮费谁付？, 尺码偏大 退货运费承担规则"
+    })
+    void onlyRewritesPreservingTheFeeAndReasonReachRetrieval(
+            String question, String expectedSearch, @LocalServerPort int port) throws Exception {
+        var reply = ask(port, question);
+        assertThat(calls).satisfiesExactly(
+                rewrite -> assertThat(rewrite).contains(question),
+                embedding -> assertThat(embedding).isEqualTo(expectedSearch));
+        assertThat(reply.path("rewrittenQuery").asString()).isEqualTo(expectedSearch);
+        assertThat(reply.path("status").asString()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        assertThat(reply.path("sources").size()).isZero();
+        assertThat(reply.path("answer").asString()).contains("运费", "人工").doesNotContain("请说明退货原因", POLICY);
+    }
+
     @Test
     void masksContactDetailsBeforeRewriteEmbeddingAndGeneration(@LocalServerPort int port) throws Exception {
         String phone = "1" + "00".repeat(5);
@@ -152,6 +172,11 @@ class OpenAiIntegrationTest {
         String messages = request.path("messages").toString();
         calls.add(messages);
         String content = messages.contains(POLICY) ? ANSWER : REWRITE;
+        if (messages.contains("商品破损，退货运费")) {
+            content = "退货运费承担规则";
+        } else if (messages.contains("尺码偏大，寄回的邮费")) {
+            content = "尺码偏大 退货运费承担规则";
+        }
         if (messages.contains(UNKNOWN)) {
             content = "代订酒店";
         }
@@ -175,8 +200,9 @@ class OpenAiIntegrationTest {
         for (var input : request.path("input")) {
             String text = input.asString();
             calls.add(text);
-            // Simulate a high-similarity return policy even for a pre-delivery refund request.
-            boolean match = text.equals(REWRITE) || text.equals(UNRECEIVED) || text.contains(POLICY);
+            // A high-similarity return policy does not establish pre-delivery or postage terms.
+            boolean match = text.equals(REWRITE) || text.equals(UNRECEIVED) || text.contains(POLICY)
+                    || text.contains("退货运费");
             float[] vector = match ? new float[]{1, 0} : new float[]{0, 1};
             if (text.equals("代订酒店")) {
                 vector = new float[]{-1, 0};

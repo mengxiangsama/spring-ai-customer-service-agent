@@ -114,6 +114,21 @@ class SessionApiTest {
     }
 
     @Test
+    void aReturnReasonOnlyContinuesTheFeeQuestionInTheSameConversation() throws Exception {
+        try (var a = customer(); var b = customer()) {
+            assertThat(ask(a, "退货运费谁承担？").path("answer").asString()).contains("退货原因");
+            var fees = ask(a, "鞋子不合脚");
+            assertThat(fees.path("status").asString()).isEqualTo("INSUFFICIENT_EVIDENCE");
+            assertThat(fees.path("rewrittenQuery").asString()).contains("鞋子不合脚", "退货运费");
+            assertThat(fees.path("sources").size()).isZero();
+            assertThat(fees.path("answer").asString()).contains("运费", "人工").doesNotContain("请说明退货原因");
+            assertThat(ask(b, "鞋子不合脚").at("/sources/0/source").asString()).isEqualTo("returns.md");
+            assertThat(ask(a, "鞋子不合脚怎么退？").at("/sources/0/source").asString()).isEqualTo("returns.md");
+            assertThat(ask(a, "那第八天呢？").path("answer").asString()).contains("超过", "例外");
+        }
+    }
+
+    @Test
     void handoffWordsInFollowUpsNeverHideCustomerMessagesFromTheDesk() throws Exception {
         try (var customer = customer()) {
             var logistics = ask(customer, "不转人工，帮我查一下 DEMO-1001 的物流");

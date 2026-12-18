@@ -17,9 +17,11 @@ record PolicyEvidence(String status, String reply, List<Document> sources, List<
     private static final String ANSWERED = "ANSWERED";
     private static final Pattern RETURN_WINDOW = Pattern.compile("签收后\\s*(\\d{1,3})\\s*天内");
     private static final Pattern PAYMENT_TIME = Pattern.compile("(?:即时到账|[0-9]+\\s*(?:个工作日|天|小时))");
+    private static final Pattern REFUND_DELAY = Pattern.compile(
+            "若超过\\s*\\d+\\s*个工作日仍未到账[，,]请联系人工客服核查。?");
 
     static PolicyEvidence evaluate(String question, List<Document> candidates) {
-        if (PolicyQuestion.needsDayContext(question)) {
+        if (PolicyQuestion.needsDayContext(question) || RefundTiming.shortReply(question)) {
             return clarify("请问您说的是签收后的退货期限，还是退款、物流等进度？请补充商品和具体情况。", candidates);
         }
         if (has(question, "提现", "取现", "提到银行卡")) {
@@ -32,6 +34,18 @@ record PolicyEvidence(String status, String reply, List<Document> sources, List<
         }
 
         boolean returns = PolicyQuestion.asksReturn(question);
+        if (!returns && RefundTiming.aboutArrival(question)) {
+            String duration = RefundTiming.duration(question);
+            if (duration.contains("自然日")) {
+                return clarify("自然日不能直接按工作日计算。请确认退款是否成功，成功后过了几个工作日？", candidates);
+            }
+            if (!duration.isEmpty() && !duration.contains("工作日")) {
+                return clarify("请确认退款是否已成功。您说的天数是自然日，还是退款成功后经过的工作日？", candidates);
+            }
+            if (!duration.isEmpty()) {
+                return refundDelay(candidates);
+            }
+        }
         boolean steps = PolicyQuestion.asksRefundSteps(question);
         var delivery = PolicyQuestion.delivery(question);
         if ((returns || steps) && delivery == PolicyQuestion.Delivery.BEFORE_RECEIPT) {
@@ -73,6 +87,19 @@ record PolicyEvidence(String status, String reply, List<Document> sources, List<
             return select(candidates, line -> has(line, "开票", "发票", "抬头"), SupportAgent.HANDOFF);
         }
         return insufficient(SupportAgent.HANDOFF, candidates);
+    }
+
+    private static PolicyEvidence refundDelay(List<Document> candidates) {
+        // Give the conditional guidance verbatim. A duration alone cannot prove a refund succeeded.
+        var evidence = select(candidates, line -> line.contains("查看退款进度") || REFUND_DELAY.matcher(line).matches()
+                || (line.contains("银行卡支付") && line.contains("工作日")), SupportAgent.HANDOFF);
+        for (var source : evidence.sources()) {
+            String body = source.getText().split("\\R", 2)[1];
+            if (body.contains("退款进度") && REFUND_DELAY.matcher(body).find()) {
+                return new PolicyEvidence(ANSWERED, body, List.of(source), candidates);
+            }
+        }
+        return insufficient("现有规则没有说明这种情况下如何核查退款到账进度，请联系人工客服确认。", candidates);
     }
 
     private boolean supports(Predicate<String> fact) {

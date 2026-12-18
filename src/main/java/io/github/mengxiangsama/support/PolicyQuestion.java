@@ -18,13 +18,11 @@ final class PolicyQuestion {
     private static final Pattern NOT_DELIVERED = Pattern.compile(NEGATIVE + "(?:发货|" + PARCEL + "|发(?!票)(?=怎么|$))");
     private static final String IN_TRANSIT = "(?:还在路上|还?在?运输中|派送中|签收前)";
     private static final Pattern SHIPPED = Pattern.compile(DISPATCH + "|" + IN_TRANSIT);
-    private static final Pattern REFUND_PAYMENT = Pattern.compile(
-            "收到(?:了)?退款|退款(?:我|一直|到现在|至今|还|仍然|仍|也|都)*" + NEGATIVE + "收到(?!货|商品|快递|包裹)");
 
     // Accept a short status reply, optionally combining dispatch with non-receipt.
     // Requiring the whole reply to match keeps a change of subject out of the refund flow.
     private static final Pattern ORDER_REPLY = Pattern.compile(
-            "(?:我|我的|这单|订单|商品|包裹|快递|这件商品){0,2}(?:还|仍|尚|刚刚?|已经|是)?"
+            "(?:我|我的|这单|订单|商品|货|包裹|快递|这件商品){0,2}(?:还|仍|尚|刚刚?|已经|是)?"
                     + "(?:" + NEGATIVE + "发货?|" + DISPATCH + "|" + IN_TRANSIT + "|"
                     + "(?:" + DISPATCH + "(?:但(?:是)?|可是|不过)?(?:还|仍|尚)?)?"
                     + "(?:已(?:经)?|" + NEGATIVE + ")?" + PARCEL + ")"
@@ -36,6 +34,9 @@ final class PolicyQuestion {
         }
         if (ReturnPostage.mentionsFee(previous) || ReturnPostage.mentionsFee(question)) {
             return ReturnPostage.complete(question, previous);
+        }
+        if (RefundTiming.aboutArrival(previous) && RefundTiming.shortReply(question)) {
+            return RefundTiming.complete(question, previous);
         }
         String compact = compact(question);
         var day = DAY_REPLY.matcher(compact);
@@ -83,20 +84,25 @@ final class PolicyQuestion {
     }
 
     static boolean asksReturn(String text) {
+        text = RefundTiming.normalizeTopic(text);
         return has(text, "退货", "退掉", "不合脚", "鞋小", "尺码", "不合适", "寄回", "能退吗", "可以退吗")
                 || text.replace("怎么退款", "").replace("怎么退钱", "").contains("怎么退");
     }
 
     static boolean asksRefundSteps(String text) {
         return has(text, "退款", "退钱", "退回钱")
-                && !REFUND_PAYMENT.matcher(text).find()
+                && !mentionsRefundReceipt(text)
                 && !has(text, "到账", "进度", "到哪", "原路", "退到", "多久", "何时", "时间", "几天", "提现", "成功");
+    }
+
+    private static boolean mentionsRefundReceipt(String text) {
+        return has(text, "收到退款", "收到了退款") || RefundTiming.missingPayment(text);
     }
 
     static Delivery delivery(String text) {
         String status = compact(text);
         // A refund reaching the buyer is not a parcel reaching the buyer.
-        if (REFUND_PAYMENT.matcher(status).find()) {
+        if (mentionsRefundReceipt(status)) {
             return Delivery.UNKNOWN;
         }
         if (NOT_DELIVERED.matcher(status).find() || status.contains("签收前")) {

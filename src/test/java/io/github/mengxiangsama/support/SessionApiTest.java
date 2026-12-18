@@ -100,6 +100,23 @@ class SessionApiTest {
     }
 
     @Test
+    void elapsedRefundTimeIsLocalToOneConversation() throws Exception {
+        try (var a = customer(); var b = customer()) {
+            ask(a, "银行卡退货退款多久到账？");
+            var days = ask(a, "已经四天了");
+            assertThat(days.path("answer").asString()).contains("自然日", "工作日").doesNotContain("签收");
+            var clarified = ask(a, "是工作日");
+            assertThat(clarified.path("rewrittenQuery").asString()).contains("银行卡", "退款", "四个工作日");
+            assertThat(clarified.at("/sources/0/source").asString()).isEqualTo("refund.md");
+            assertThat(ask(b, "四个工作日了").path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            call(a, "session/reset", Map.of(), 200);
+            var reset = ask(a, "四个工作日了");
+            assertThat(reset.path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            assertThat(reset.path("rewrittenQuery").asString()).doesNotContain("银行卡", "退款");
+        }
+    }
+
+    @Test
     void refundFollowUpsUseTheLatestDeliveryState() throws Exception {
         try (var customer = customer()) {
             assertThat(ask(customer, "怎么退款？").path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");

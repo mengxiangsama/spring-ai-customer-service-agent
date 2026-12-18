@@ -146,6 +146,31 @@ class OpenAiIntegrationTest {
     }
 
     @Test
+    void rewritingCannotTurnCalendarDaysIntoBusinessDays(@LocalServerPort int port) throws Exception {
+        String question = "银行卡退款已经4天还没到账";
+        var result = ask(port, question);
+        assertThat(calls).satisfiesExactly(
+                rewrite -> assertThat(rewrite).contains(question),
+                embedding -> assertThat(embedding).isEqualTo(question));
+        assertThat(result.path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+        assertThat(result.path("answer").asString()).contains("自然日", "工作日").doesNotContain("签收");
+        assertThat(result.path("sources").size()).isZero();
+    }
+
+    @Test
+    void losingNonReceiptFallsBackBeforeEmbeddingAndUsesOnlyConditionalAdvice(@LocalServerPort int port)
+            throws Exception {
+        String question = "银行卡退款4个工作日还没到账";
+        var result = ask(port, question);
+        assertThat(calls).satisfiesExactly(
+                rewrite -> assertThat(rewrite).contains(question),
+                embedding -> assertThat(embedding).isEqualTo(question));
+        assertThat(result.path("status").asString()).isEqualTo("ANSWERED");
+        assertThat(result.at("/sources/0/source").asString()).isEqualTo("refund.md");
+        assertThat(result.path("answer").asString()).contains("若超过", "人工客服核查").doesNotContain("已经到账");
+    }
+
+    @Test
     void masksContactDetailsBeforeRewriteEmbeddingAndGeneration(@LocalServerPort int port) throws Exception {
         String phone = "1" + "00".repeat(5);
         String order = "AB" + "1234".repeat(3);
@@ -172,7 +197,11 @@ class OpenAiIntegrationTest {
         String messages = request.path("messages").toString();
         calls.add(messages);
         String content = messages.contains(POLICY) ? ANSWER : REWRITE;
-        if (messages.contains("商品破损，退货运费")) {
+        if (messages.contains("银行卡退款已经4天还没到账")) {
+            content = "银行卡退款已经4个工作日还没到账";
+        } else if (messages.contains("银行卡退款4个工作日还没到账")) {
+            content = "银行卡退款4个工作日已经到账";
+        } else if (messages.contains("商品破损，退货运费")) {
             content = "退货运费承担规则";
         } else if (messages.contains("尺码偏大，寄回的邮费")) {
             content = "尺码偏大 退货运费承担规则";
@@ -204,6 +233,9 @@ class OpenAiIntegrationTest {
             boolean match = text.equals(REWRITE) || text.equals(UNRECEIVED) || text.contains(POLICY)
                     || text.contains("退货运费");
             float[] vector = match ? new float[]{1, 0} : new float[]{0, 1};
+            if (text.contains("银行卡支付通常") || text.startsWith("银行卡退款")) {
+                vector = new float[]{0.7f, 0.7f};
+            }
             if (text.equals("代订酒店")) {
                 vector = new float[]{-1, 0};
             }

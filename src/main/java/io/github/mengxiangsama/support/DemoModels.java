@@ -31,7 +31,7 @@ final class DemoModels implements EmbeddingModel {
             new Topic("电子发票 开具下载", List.of("开票", "发票", "票据", "抬头")));
 
     static Query rewrite(Query query) {
-        String text = query.text();
+        String text = RefundTiming.normalizeTopic(query.text());
         var delivery = PolicyQuestion.delivery(text);
         boolean returnPolicy = delivery != PolicyQuestion.Delivery.BEFORE_RECEIPT && (PolicyQuestion.asksReturn(text)
                 || (PolicyQuestion.asksRefundSteps(text) && delivery == PolicyQuestion.Delivery.RECEIVED));

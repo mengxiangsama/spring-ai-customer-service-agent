@@ -110,6 +110,86 @@ class SupportAgentTest {
     }
 
     @Test
+    void refundTimingFollowUpsKeepTheUnitAndTheLatestDuration() {
+        var first = agent.ask("退货退款多久能到账？");
+        assertThat(first.sources()).extracting(SupportAgent.Source::source).containsExactly("refund.md");
+        assertThat(first.candidates()).extracting(SupportAgent.Source::source).containsExactly("refund.md");
+        var elapsed = agent.ask("已经四天了", first.standaloneQuestion());
+        assertThat(elapsed.status()).isEqualTo("NEEDS_CLARIFICATION");
+        assertThat(elapsed.answer()).contains("工作日", "自然日", "退款").doesNotContain("签收", "超过");
+        assertThat(elapsed.sources()).isEmpty();
+        var clarified = agent.ask("是3个工作日", elapsed.standaloneQuestion());
+        assertThat(clarified.standaloneQuestion()).contains("退款", "3个工作日").doesNotContain("四天", "签收");
+        assertThat(clarified.status()).isEqualTo("ANSWERED");
+        assertThat(clarified.answer()).contains("若超过 3 个工作日", "退款进度").doesNotContain("已经超过", "已为您退款");
+        assertThat(clarified.sources()).extracting(SupportAgent.Source::source).containsExactly("refund.md");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"已经四天了", "那第八天呢？", "过了 4 个自然日", "等了三天还没到账"})
+    void calendarDaysAreNotBusinessDaysOrTimeSinceReceipt(String reply) {
+        var result = agent.ask(reply, "银行卡退货退款什么时候到账？");
+        assertThat(result.question()).isEqualTo(reply);
+        assertThat(result.rewrittenQuery()).contains("银行卡", "退款", "到账").doesNotContain("签收", "工作日");
+        assertThat(result.status()).isEqualTo("NEEDS_CLARIFICATION");
+        assertThat(result.answer()).contains("工作日", "自然日").doesNotContain("已经超过");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"已经四个工作日了", "超过3个工作日还没到账", "那第2个工作日呢？"})
+    void workdayFollowUpsUseOnlyTheRefundPolicy(String reply) {
+        var result = agent.ask(reply, "我还没收到退款");
+        assertThat(result.standaloneQuestion()).contains("退款", "工作日").doesNotContain("签收");
+        assertThat(result.status()).isEqualTo("ANSWERED");
+        assertThat(result.sources()).extracting(SupportAgent.Source::source).containsExactly("refund.md");
+        assertThat(result.answer()).contains("退款进度", "若超过 3 个工作日仍未到账", "人工").doesNotContain("已经超过");
+    }
+
+    @Test
+    void replyingWithJustTheUnitKeepsTheAmountAndPaymentMethod() {
+        var initial = agent.ask("已经四天了", "银行卡退款多久到账？");
+        var business = agent.ask("是工作日", initial.standaloneQuestion());
+        assertThat(business.rewrittenQuery()).contains("四个工作日", "银行卡", "退款");
+        assertThat(business.answer()).contains("退款进度", "人工客服核查", "1 至 3 个工作日");
+        var calendar = agent.ask("自然日", initial.standaloneQuestion());
+        assertThat(calendar.rewrittenQuery()).contains("四个自然日", "银行卡");
+        assertThat(calendar.status()).isEqualTo("NEEDS_CLARIFICATION");
+        assertThat(calendar.answer()).contains("几个工作日").doesNotContain("还是", "已经超过");
+        assertThat(agent.ask("是工作日", "银行卡退款多久到账？").status()).isEqualTo("NEEDS_CLARIFICATION");
+    }
+
+    @Test
+    void waitingForMoneyDoesNotImplyTheParcelIsInTransit() {
+        var direct = agent.ask("退款已经4个工作日了还没收到");
+        assertThat(direct.sources()).extracting(SupportAgent.Source::source).containsExactly("refund.md");
+        assertThat(direct.answer()).contains("退款进度").doesNotContain("签收前");
+        var followUp = agent.ask("过了四个工作日还没收到", "银行卡退款多久到账？");
+        assertThat(followUp.standaloneQuestion()).contains("银行卡", "四个工作日", "还没收到");
+        assertThat(followUp.answer()).contains("退款进度").doesNotContain("签收前");
+        var parcel = agent.ask("退款已经4个工作日了还没收到货");
+        assertThat(parcel.sources()).isEmpty();
+        assertThat(parcel.answer()).contains("签收前").doesNotContain("退款进度");
+    }
+
+    @Test
+    void workdayFollowUpsRequireMoreThanAProcessingEstimate() {
+        var estimate = new Document("退款时效\n银行卡支付通常需要 1 至 3 个工作日。");
+        var result = PolicyEvidence.evaluate("银行卡退款到账，已经4个工作日还没到账", List.of(estimate));
+        assertThat(result.status()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        assertThat(result.sources()).isEmpty();
+        assertThat(result.reply()).contains("人工");
+    }
+
+    @Test
+    void aNewTopicDoesNotInheritThePreviousRefundClock() {
+        for (String next : List.of("鞋子不合脚怎么退？", "快递四天没更新", "退货运费谁承担？", "怎么开票？")) {
+            assertThat(agent.ask(next, "银行卡退款多久到账？").standaloneQuestion()).isEqualTo(next);
+        }
+        assertThat(agent.ask("已经四个工作日了", "怎么退款？").status()).isEqualTo("NEEDS_CLARIFICATION");
+        assertThat(agent.ask("货已经收到了", "怎么退款？").answer()).contains("申请售后");
+    }
+
+    @Test
     void paymentTimingExplainsGeneralPolicyWithoutInventingPaymentStatus() {
         var result = agent.ask("钱退到哪了，多久能到？");
         assertThat(result.status()).isEqualTo("ANSWERED");

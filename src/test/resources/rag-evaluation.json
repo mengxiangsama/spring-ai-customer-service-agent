@@ -14,6 +14,39 @@
     "forbidden": ["已经到账", "您的订单已退款", "银行卡即时到账", "提现"]
   },
   {
+    "question": "退货退款多久能到账？",
+    "status": "ANSWERED",
+    "evidence": {"refund.md": "银行卡支付通常需要 1 至 3 个工作日"},
+    "required": ["工作日", "退款进度"],
+    "forbidden": ["申请售后", "签收", "寄回", "已经到账"]
+  },
+  {
+    "previous": "退货退款多久能到账？",
+    "question": "已经四天了",
+    "searchTerms": ["退款", "到账", "四天"],
+    "status": "NEEDS_CLARIFICATION",
+    "evidence": {},
+    "required": ["退款", "工作日", "自然日"],
+    "forbidden": ["签收", "申请售后", "已经超过", "已为您退款"]
+  },
+  {
+    "previous": "银行卡退款多久到账？",
+    "question": "已经 4 个工作日了",
+    "searchTerms": ["银行卡", "退款", "4个工作日"],
+    "status": "ANSWERED",
+    "evidence": {"refund.md": "超过 3 个工作日仍未到账"},
+    "required": ["退款进度", "超过 3 个工作日仍未到账", "人工客服核查"],
+    "forbidden": ["申请退货", "签收", "已为您退款", "您的退款已到账"]
+  },
+  {
+    "previous": "怎么退货，退款多久到账？",
+    "question": "那第八天呢？",
+    "status": "NEEDS_CLARIFICATION",
+    "evidence": {},
+    "required": ["退货期限", "退款"],
+    "forbidden": ["已经超过", "7 天", "不能退货"]
+  },
+  {
     "question": "订单没发货，可以改收件地址吗？",
     "status": "ANSWERED",
     "evidence": {"address.md": "修改地址"},

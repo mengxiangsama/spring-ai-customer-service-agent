@@ -19,9 +19,12 @@ record PolicyEvidence(String status, String reply, List<Document> sources, List<
     private static final Pattern PAYMENT_TIME = Pattern.compile("(?:即时到账|[0-9]+\\s*(?:个工作日|天|小时))");
     private static final Pattern REFUND_DELAY = Pattern.compile(
             "若超过\\s*\\d+\\s*个工作日仍未到账[，,]请联系人工客服核查。?");
+    private static final Pattern TRACKING_RULE = Pattern.compile(
+            "若物流轨迹超过\\s*(\\d{1,4})\\s*小时未更新[，,]请联系人工客服核查。?");
 
     static PolicyEvidence evaluate(String question, List<Document> candidates) {
-        if (PolicyQuestion.needsDayContext(question) || RefundTiming.shortReply(question)) {
+        if (PolicyQuestion.needsDayContext(question) || RefundTiming.shortReply(question)
+                || TrackingDelay.shortReply(question)) {
             return clarify("请问您说的是签收后的退货期限，还是退款、物流等进度？请补充商品和具体情况。", candidates);
         }
         if (has(question, "提现", "取现", "提到银行卡")) {
@@ -80,13 +83,43 @@ record PolicyEvidence(String status, String reply, List<Document> sources, List<
         if (has(question, "地址", "收件人", "收货地", "改址")) {
             return select(candidates, line -> has(line, "修改地址", "拦截", "完整地址"), SupportAgent.HANDOFF);
         }
-        if (has(question, "物流", "快递", "发货", "什么时候发", "多久发", "到哪儿了")) {
-            return select(candidates, line -> has(line, "查看物流", "物流轨迹", "现货商品"), SupportAgent.HANDOFF);
+        if (TrackingDelay.stalled(question)) {
+            return trackingDelay(question, candidates);
+        }
+        boolean shipping = has(question, "物流", "快递", "到哪儿了");
+        boolean dispatch = has(question, "什么时候发", "多久发", "何时发", "发货时效", "几时发")
+                || (!shipping && question.contains("发货"));
+        if (dispatch || shipping) {
+            boolean tracking = shipping && (!dispatch || has(question, "查", "跟踪", "轨迹"));
+            return select(candidates, line -> (dispatch && line.contains("现货商品"))
+                    || (tracking && line.contains("查看物流")), SupportAgent.HANDOFF);
         }
         if (has(question, "开票", "发票", "票据", "抬头")) {
             return select(candidates, line -> has(line, "开票", "发票", "抬头"), SupportAgent.HANDOFF);
         }
         return insufficient(SupportAgent.HANDOFF, candidates);
+    }
+
+    private static PolicyEvidence trackingDelay(String question, List<Document> candidates) {
+        var evidence = select(candidates, line -> TRACKING_RULE.matcher(line).matches()
+                || (line.contains("查看物流") && line.contains("查询快递进度")), SupportAgent.HANDOFF);
+        for (var source : evidence.sources()) {
+            String body = source.getText().split("\\R", 2)[1];
+            var rule = TRACKING_RULE.matcher(body);
+            if (!rule.find()) {
+                continue;
+            }
+            int limit = Integer.parseInt(rule.group(1));
+            int hours = TrackingDelay.elapsedHours(question);
+            String answer = body;
+            if (hours > limit) {
+                answer = rule.replaceFirst("按您提供的时长，物流轨迹已超过 " + limit + " 小时未更新，请联系人工客服核查。");
+            } else if (hours >= 0) {
+                answer = "按您提供的时长，尚未超过 " + limit + " 小时。" + body;
+            }
+            return new PolicyEvidence(ANSWERED, answer, List.of(source), candidates);
+        }
+        return insufficient("现有规则没有说明物流轨迹长时间未更新时如何处理，请联系人工客服核实。", candidates);
     }
 
     private static PolicyEvidence refundDelay(List<Document> candidates) {

@@ -100,6 +100,29 @@ class SessionApiTest {
     }
 
     @Test
+    void aStalledParcelGetsPolicyGuidanceButOrderQueriesStillUseTheLocalTool() throws Exception {
+        try (var a = customer(); var b = customer()) {
+            var first = ask(a, "我的快递一直没动");
+            assertThat(first.at("/sources/0/source").asString()).isEqualTo("shipping.md");
+            assertThat(ask(a, "已经49小时了").path("answer").asString()).contains("已超过 48 小时");
+            assertThat(ask(b, "已经49小时了").path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            call(a, "session/reset", Map.of(), 200);
+            assertThat(ask(a, "已经49小时了").path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            assertThat(ask(a, "我的快递到哪了").path("answer").asString()).contains("演示单号");
+            assertThat(ask(a, "我的物流没更新，帮我查一下").path("answer").asString()).contains("演示单号");
+            assertThat(ask(a, "我的快递没更新，现在在哪？").path("answer").asString()).contains("演示单号");
+            assertThat(ask(a, "我的快递没更新，在哪里查看物流？").path("answer").asString()).contains("查看物流");
+            assertThat(ask(a, "这单物流状态三天没更新").path("answer").asString()).contains("人工客服核查");
+            assertThat(ask(a, "物流没更新，帮我查一下").path("answer").asString()).contains("演示单号");
+            assertThat(ask(a, "DEMO-1001 的物流怎么没更新").path("answer").asString()).contains("运输中");
+            var denied = ask(a, "DEMO-1003 的物流怎么没更新");
+            assertThat(denied.path("status").asString()).isEqualTo("INSUFFICIENT_EVIDENCE");
+            assertThat(denied.path("rewrittenQuery").asString()).isEmpty();
+            assertThat(denied.path("sources").size()).isZero();
+        }
+    }
+
+    @Test
     void elapsedRefundTimeIsLocalToOneConversation() throws Exception {
         try (var a = customer(); var b = customer()) {
             ask(a, "银行卡退货退款多久到账？");

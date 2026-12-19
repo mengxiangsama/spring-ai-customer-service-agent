@@ -30,6 +30,7 @@ class CommerceServiceTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"怎么退款？", "鞋子不合脚怎么退", "为什么物流没更新？", "钱退到哪了，多久能到？", "退货运费谁承担？",
+            "我的物流三天没更新了", "我的快递一直没动", "这单物流怎么没更新？",
             "云步轻跑鞋 42 码不合脚怎么退？", "我的订单还没发货，能换地址吗？", "现货什么时候发货？", "定制款退货运费谁承担？"})
     void leavesPolicyQuestionsForRag(String text) {
         assertThat(service.answer(text, "shoe-1", "demo", "guest")).isEmpty();

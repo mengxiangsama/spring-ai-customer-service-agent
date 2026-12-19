@@ -32,6 +32,8 @@ java -jar target/spring-ai-customer-service-agent-0.1.0-SNAPSHOT.jar
 | 退货运费谁承担？ → 那第八天呢？ | 先请顾客说明想问的事项，避免直接套用七天退货期限 |
 | 推荐一双适合慢跑的鞋 | 展示匹配的商品卡片。点击「选中并追问」后再问「42 码有现货吗？」 |
 | 云步轻跑鞋有 42 码吗？定制款能退吗？ | 分别核对规格和当前生效的定制退货规则。是否有现货由库存工具单独判断 |
+| 我的快递一直没动 → 刚好 48 小时 → 现在 49 小时了 | 先给出查看物流的入口。刚好 48 小时还没超过示例规则的时限，49 小时则建议联系人工客服核查 |
+| 为什么物流没更新？ → 第三天了 | 显示规则中的核查条件，不把「第三天」算成已过去 72 小时 |
 | 查一下 DEMO-1001 的物流 | 展示运输状态。后续可以接着问「那退款呢？」 |
 | DEMO-1002 退款进度 | 显示审核中。另可用 DEMO-1003 验证归属不符、DEMO-1004 验证查询超时 |
 | 不转人工，帮我查一下 DEMO-1001 的物流 | 机器人查询模拟订单，显示运输中，不创建工单 |
@@ -69,6 +71,7 @@ flowchart TD
 
 - [政策问答](src/main/java/io/github/mengxiangsama/support/SupportAgent.java) 使用 `RetrievalAugmentationAdvisor`、`VectorStoreDocumentRetriever` 和 `ContextualQueryAugmenter`。改写用于检索，原问题保留给回答模型。如果改写丢失已识别的未收货条件、运费问题或退货原因，检索会改用补全后的问题。只有通过[事实检查](src/main/java/io/github/mengxiangsama/support/PolicyEvidence.java)的条款才能作为回答依据。签收后的退货条款不能证明签收前的退款流程。
 - [退货运费](src/main/java/io/github/mengxiangsama/support/ReturnPostage.java) 支持用简短原因接着问运费。补充「商品破损」会沿用运费问题，改问「商品破损怎么办」则切换到破损售后。仅识别有限的中文表达，要求条款明确说明谁承担费用，且已识别的适用条件相符。仅说明先行垫付或发货运费的条款不足以判断退货费用归属。
+- [物流未更新](src/main/java/io/github/mengxiangsama/support/TrackingDelay.java) 只在上一轮明确提到轨迹停滞时补全简短的时长追问。改写改变未更新状态、时长或比较词时，改用补全后的问题检索。核查时限来自[物流规则](src/main/resources/knowledge/shipping.md)中的轨迹条款，付款后的发货时限不能用来判断轨迹异常。时长由顾客提供，系统不会据此断言包裹位置或是否丢件。
 - [退款到账追问](src/main/java/io/github/mengxiangsama/support/RefundTiming.java) 识别部分中文时长表达。检索改写改变了已识别的支付方式、时长、单位或未到账条件时，改用补全后的问题。顾客明确说的是自然日时，客服会追问退款成功后经过了几个工作日。核查建议取自[示例退款规则](src/main/resources/knowledge/refund.md)，不会根据等待天数推断某笔退款已成功或已逾期。
 - [商品资料和版本化规则](src/main/resources/catalog/) 与[通用售后文档](src/main/resources/knowledge/) 分开索引。商品推荐按店铺、商品和规格筛选。定制条款按店铺、品类和生效时间选择。内存向量库在启动时重建。
 - [订单与库存](src/main/java/io/github/mengxiangsama/support/CommerceTools.java) 使用 Spring AI `@Tool`、`ToolCallback` 和 `ToolContext`。由服务端按意图选择并调用工具。演示身份固定为虚构的 demo 店铺顾客，工具检查订单归属，只返回查询字段。

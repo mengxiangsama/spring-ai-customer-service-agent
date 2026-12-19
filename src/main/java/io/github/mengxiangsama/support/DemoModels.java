@@ -32,6 +32,9 @@ final class DemoModels implements EmbeddingModel {
 
     static Query rewrite(Query query) {
         String text = RefundTiming.normalizeTopic(query.text());
+        if (TrackingDelay.stalled(text)) {
+            return query.mutate().text("物流跟踪 " + text).build();
+        }
         var delivery = PolicyQuestion.delivery(text);
         boolean returnPolicy = delivery != PolicyQuestion.Delivery.BEFORE_RECEIPT && (PolicyQuestion.asksReturn(text)
                 || (PolicyQuestion.asksRefundSteps(text) && delivery == PolicyQuestion.Delivery.RECEIVED));

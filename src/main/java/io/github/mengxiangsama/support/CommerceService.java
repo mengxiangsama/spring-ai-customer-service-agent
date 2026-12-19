@@ -34,8 +34,11 @@ class CommerceService {
     Optional<Result> answer(String question, String productId, String shopId, String customerId) {
         var orders = ORDER.matcher(question).results().map(m -> m.group().toUpperCase(Locale.ROOT)).distinct().toList();
         String intent = question.replace("[订单号]", "");
-        if (!orders.isEmpty() || intent.matches("(?is).*(DEMO-|订单号|订单状态|订单进度|查订单|我的快递|我的物流|我的退款进度"
-                + "|(?:我的订单|这单|订单).*(?:到哪|发货了吗|派送|物流|进度|状态)).*")) {
+        boolean orderQuery = intent.matches("(?is).*(DEMO-|订单号|订单状态|订单进度|查订单|我的退款进度).*");
+        boolean personalTracking = intent.matches("(?s).*(我的快递|我的物流|(?:这单|订单).*(?:到哪|发货了吗|派送|物流|进度|状态)).*");
+        // “在哪里查看物流” asks for instructions, while “我的快递在哪” requires a verified order.
+        boolean lookup = intent.matches("(?s).*(帮我查|查一下|查查|(?:到哪|在哪)(?!里?[查看])|取消|帮我退|催单).*");
+        if (!orders.isEmpty() || orderQuery || (TrackingDelay.stalled(intent) ? lookup : personalTracking)) {
             return Optional.of(order(question, orders, shopId, customerId));
         }
 

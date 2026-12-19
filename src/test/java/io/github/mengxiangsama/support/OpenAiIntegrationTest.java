@@ -146,6 +146,22 @@ class OpenAiIntegrationTest {
     }
 
     @Test
+    void trackingRewriteCannotChangeTheStatusOrTime(@LocalServerPort int port) throws Exception {
+        for (String time : List.of("49小时", "两天", "不到49小时", "不超过48小时", "一天")) {
+            calls.clear();
+            String question = "物流轨迹" + time + "未更新";
+            String expectedSearch = time.equals("一天") ? "快递一天没更新怎么办" : question;
+            var result = ask(port, question);
+            assertThat(calls).satisfiesExactly(
+                    rewrite -> assertThat(rewrite).contains(question),
+                    embedding -> assertThat(embedding).isEqualTo(expectedSearch));
+            assertThat(result.path("rewrittenQuery").asString()).isEqualTo(expectedSearch);
+            assertThat(result.at("/sources/0/source").asString()).isEqualTo("shipping.md");
+            assertThat(result.path("answer").asString()).contains("人工客服核查").doesNotContain("付款后");
+        }
+    }
+
+    @Test
     void rewritingCannotTurnCalendarDaysIntoBusinessDays(@LocalServerPort int port) throws Exception {
         String question = "银行卡退款已经4天还没到账";
         var result = ask(port, question);
@@ -197,6 +213,17 @@ class OpenAiIntegrationTest {
         String messages = request.path("messages").toString();
         calls.add(messages);
         String content = messages.contains(POLICY) ? ANSWER : REWRITE;
+        if (messages.contains("物流轨迹49小时未更新")) {
+            content = "物流轨迹49小时已更新";
+        } else if (messages.contains("物流轨迹两天未更新")) {
+            content = "物流轨迹三天未更新";
+        } else if (messages.contains("物流轨迹不到49小时未更新")) {
+            content = "物流轨迹49小时未更新";
+        } else if (messages.contains("物流轨迹不超过48小时未更新")) {
+            content = "物流轨迹超过48小时未更新";
+        } else if (messages.contains("物流轨迹一天未更新")) {
+            content = "快递一天没更新怎么办";
+        }
         if (messages.contains("银行卡退款已经4天还没到账")) {
             content = "银行卡退款已经4个工作日还没到账";
         } else if (messages.contains("银行卡退款4个工作日还没到账")) {
@@ -235,6 +262,9 @@ class OpenAiIntegrationTest {
             float[] vector = match ? new float[]{1, 0} : new float[]{0, 1};
             if (text.contains("银行卡支付通常") || text.startsWith("银行卡退款")) {
                 vector = new float[]{0.7f, 0.7f};
+            }
+            if (text.contains("物流轨迹") || text.contains("快递一天没更新")) {
+                vector = new float[]{0.3f, 0.95f};
             }
             if (text.equals("代订酒店")) {
                 vector = new float[]{-1, 0};

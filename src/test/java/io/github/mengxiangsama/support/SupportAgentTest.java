@@ -51,6 +51,78 @@ class SupportAgentTest {
     }
 
     @Test
+    void trackingFollowUpsUseOnlyTheLatestIntervalAndRelevantEvidence() {
+        var first = agent.ask("物流一直没更新");
+        assertThat(first.answer()).contains("查看物流", "物流轨迹超过 48 小时未更新").doesNotContain("付款后", "预售");
+        var second = agent.ask("刚好 48 小时", first.standaloneQuestion());
+        var third = agent.ask("现在49小时了", second.standaloneQuestion());
+        assertThat(second.answer()).contains("尚未超过 48 小时").doesNotContain("已超过");
+        assertThat(third.question()).isEqualTo("现在49小时了");
+        assertThat(third.rewrittenQuery()).contains("物流", "49小时", "未更新").doesNotContain("48", "发货时效");
+        assertThat(third.answer()).contains("已超过 48 小时", "人工客服核查").doesNotContain("已丢件", "已催促");
+        assertThat(third.sources()).singleElement().satisfies(source -> {
+            assertThat(source.source()).isEqualTo("shipping.md");
+            assertThat(source.excerpt()).contains("查看物流", "物流轨迹超过 48 小时未更新").doesNotContain("付款后", "预售");
+        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({"已经三天了, 已超过", "两天了, 尚未超过", "四十八小时, 尚未超过", "49个小时了, 已超过",
+            "已经47小时了, 尚未超过"})
+    void onlyElapsedTimeBeyondTheDocumentedLimitTriggersAdvice(String delay, String expected) {
+        var result = agent.ask(delay, "快递怎么一直没动静？");
+        assertThat(result.status()).isEqualTo("ANSWERED");
+        assertThat(result.answer()).contains(expected + " 48 小时", "人工客服核查").doesNotContain("付款后");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"第三天了", "快两天了", "不到49小时", "大约两天", "那第八天呢？"})
+    void approximateOrOrdinalTimeDoesNotProveTheThresholdWasCrossed(String reply) {
+        var result = agent.ask(reply, "为什么物流未更新？");
+        assertThat(result.answer()).contains("若物流轨迹超过 48 小时未更新").doesNotContain("已超过", "尚未超过", "签收");
+    }
+
+    @Test
+    void aLaterTrackingUpdateEndsTheStallAndDoesNotLeakIntoTheNextTurn() {
+        for (String text : List.of("物流49小时没更新，不过刚刚已经更新了", "物流三天没动，刚刚签收了")) {
+            var resolved = agent.ask(text);
+            assertThat(resolved.answer()).doesNotContain("已超过", "未更新", "付款后");
+            assertThat(agent.ask("已经49小时了", resolved.standaloneQuestion()).status())
+                    .isEqualTo("NEEDS_CLARIFICATION");
+        }
+    }
+
+    @Test
+    void trackingDelayUsesTheThresholdInTheRuleAndRejectsDispatchOnlyHits() {
+        var dispatch = new Document("物流轨迹超过 48 小时未更新\n付款后 48 小时内发货。点击「查看物流」。");
+        var unknown = PolicyEvidence.evaluate("物流轨迹49小时未更新", List.of(dispatch));
+        assertThat(unknown.status()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        assertThat(unknown.sources()).isEmpty();
+        assertThat(unknown.reply()).contains("人工").doesNotContain("48 小时");
+        var alternative = new Document("物流跟踪\n若物流轨迹超过 72 小时未更新，请联系人工客服核查。");
+        var actual = PolicyEvidence.evaluate("物流轨迹49小时未更新", List.of(dispatch, alternative));
+        assertThat(actual.reply()).contains("尚未超过 72 小时").doesNotContain("48 小时");
+        assertThat(actual.sources()).hasSize(1);
+    }
+
+    @Test
+    void unrelatedTimesAndNewTopicsDoNotInheritTrackingProblems() {
+        for (String previous : List.of("", "普通现货什么时候发货？", "哪里查看物流？", "退款多久到账？")) {
+            var result = agent.ask("已经49小时了", previous);
+            assertThat(result.status()).isEqualTo("NEEDS_CLARIFICATION");
+            assertThat(result.sources()).isEmpty();
+            assertThat(result.standaloneQuestion()).doesNotContain("未更新");
+        }
+        for (String next : List.of("怎么退款？", "物流已经更新了", "那什么时候发货？", "签收第八天还能退吗？")) {
+            assertThat(agent.ask(next, "物流没更新").standaloneQuestion()).isEqualTo(next);
+        }
+        assertThat(agent.ask("现货什么时候发货？").answer()).contains("付款后").doesNotContain("物流轨迹");
+        assertThat(agent.ask("快递什么时候发货？").answer()).contains("付款后").doesNotContain("物流轨迹");
+        assertThat(agent.ask("什么时候发货，发货后在哪查看物流？").answer())
+                .contains("付款后", "查看物流").doesNotContain("物流轨迹");
+    }
+
+    @Test
     void refundStepsNeedAnOrderStateBeforeTheAgentCanHelp() {
         var first = agent.ask("怎么退款？");
         assertThat(first.status()).isEqualTo("NEEDS_CLARIFICATION");

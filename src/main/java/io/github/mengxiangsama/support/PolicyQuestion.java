@@ -38,6 +38,9 @@ final class PolicyQuestion {
         if (RefundTiming.aboutArrival(previous) && RefundTiming.shortReply(question)) {
             return RefundTiming.complete(question, previous);
         }
+        if (TrackingDelay.stalled(previous)) {
+            return TrackingDelay.complete(question);
+        }
         String compact = compact(question);
         var day = DAY_REPLY.matcher(compact);
         if (day.matches() && canFollowUpReturn(previous)) {
@@ -66,7 +69,11 @@ final class PolicyQuestion {
         if (!day.find()) {
             return -1;
         }
-        String value = day.group(1).replace('两', '二');
+        return parseNumber(day.group(1));
+    }
+
+    static int parseNumber(String number) {
+        String value = number.replace('两', '二');
         if (Character.isDigit(value.charAt(0))) {
             return Integer.parseInt(value);
         }

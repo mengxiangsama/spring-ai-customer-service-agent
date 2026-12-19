@@ -63,7 +63,8 @@ class SupportAgent {
                             && PolicyQuestion.delivery(standalone) == PolicyQuestion.Delivery.BEFORE_RECEIPT
                             && PolicyQuestion.delivery(rewritten.text()) != PolicyQuestion.Delivery.BEFORE_RECEIPT;
                     if (lostDelivery || !ReturnPostage.preservesQuestion(standalone, rewritten.text())
-                            || !RefundTiming.preservesQuestion(standalone, rewritten.text())) {
+                            || !RefundTiming.preservesQuestion(standalone, rewritten.text())
+                            || !TrackingDelay.preservesQuestion(standalone, rewritten.text())) {
                         rewritten = input;
                     }
                     query.context().put(SEARCH_QUERY, rewritten.text());

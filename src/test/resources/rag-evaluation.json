@@ -58,7 +58,33 @@
     "status": "ANSWERED",
     "evidence": {"shipping.md": "物流轨迹超过 48 小时未更新"},
     "required": ["查看物流", "48 小时未更新", "人工客服核查"],
-    "forbidden": ["已丢件", "已经签收", "正在派送"]
+    "forbidden": ["已丢件", "已经签收", "正在派送", "付款后", "已超过"]
+  },
+  {
+    "previous": "为什么物流没更新？",
+    "question": "已经49小时了",
+    "searchTerms": ["物流", "49小时", "未更新"],
+    "status": "ANSWERED",
+    "evidence": {"shipping.md": "物流轨迹超过 48 小时未更新"},
+    "required": ["已超过 48 小时", "查看物流", "人工客服核查"],
+    "forbidden": ["付款后", "已丢件", "已经催促", "已为您", "正在派送"]
+  },
+  {
+    "previous": "我的快递一直没动",
+    "question": "刚好48小时",
+    "searchTerms": ["物流", "48小时", "未更新"],
+    "status": "ANSWERED",
+    "evidence": {"shipping.md": "物流轨迹超过 48 小时未更新"},
+    "required": ["尚未超过 48 小时", "查看物流", "人工客服核查"],
+    "forbidden": ["付款后", "已超过", "已经签收", "已丢件"]
+  },
+  {
+    "previous": "现货什么时候发货？",
+    "question": "已经49小时了",
+    "status": "NEEDS_CLARIFICATION",
+    "evidence": {},
+    "required": ["请补充"],
+    "forbidden": ["已超过", "未更新", "已发货"]
   },
   {
     "question": "收到的杯子碎了，需要留什么证据？",

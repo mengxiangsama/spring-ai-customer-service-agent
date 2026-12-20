@@ -100,6 +100,80 @@ class SessionApiTest {
     }
 
     @Test
+    void shippingLookupCanContinueWithAnExplicitDelayAndThenARefundQuery() throws Exception {
+        try (var customer = customer()) {
+            ask(customer, "查一下 demo-1001 的物流");
+            var delay = ask(customer, "已经49小时没更新了");
+            assertThat(delay.path("question").asString()).isEqualTo("已经49小时没更新了");
+            assertThat(delay.path("answer").asString()).contains("运输中", "已超过 48 小时", "人工客服核查");
+            assertThat(delay.path("rewrittenQuery").asString()).contains("物流", "49小时", "未更新")
+                    .doesNotContain("1001", "运输中");
+            assertThat(delay.at("/sources/0/source").asString()).isEqualTo("shipping.md");
+            assertThat(ask(customer, "那退款呢？").path("answer").asString()).contains("未申请退款");
+            assertThat(ask(customer, "已经49小时了").path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+        }
+    }
+
+    @Test
+    void aDurationIsOnlyBoundToAnExplicitStallInTheSameSession() throws Exception {
+        try (var a = customer(); var b = customer()) {
+            ask(a, "查一下 DEMO-1001 的物流");
+            var bare = ask(a, "已经49小时了");
+            assertThat(bare.path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            assertThat(bare.path("answer").asString()).doesNotContain("已超过", "丢件");
+            var confirmed = ask(a, "是物流一直没更新");
+            assertThat(confirmed.at("/sources/0/source").asString()).isEqualTo("shipping.md");
+            assertThat(confirmed.path("answer").asString()).contains("运输中", "已超过 48 小时");
+            assertThat(confirmed.path("rewrittenQuery").asString()).contains("49小时");
+            assertThat(ask(a, "刚好48小时").path("answer").asString()).contains("尚未超过");
+            assertThat(ask(a, "现在49小时了").path("answer").asString()).contains("已超过 48 小时");
+            assertThat(ask(b, "已经49小时没更新了").path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            call(a, "session/reset", Map.of(), 200);
+            assertThat(ask(a, "已经49小时了").path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+        }
+    }
+
+    @Test
+    void newInformationReplacesOrCancelsAnUnconfirmedDuration() throws Exception {
+        try (var customer = customer()) {
+            ask(customer, "查 DEMO-1001 的物流");
+            ask(customer, "三天了");
+            var corrected = ask(customer, "我已经24小时没更新了");
+            assertThat(corrected.path("answer").asString()).contains("尚未超过 48 小时");
+            assertThat(corrected.path("rewrittenQuery").asString()).contains("24小时").doesNotContain("三天");
+            assertThat(ask(customer, "那现在到哪了？").path("answer").asString()).contains("运输中");
+            ask(customer, "已经49小时了");
+            ask(customer, "指的是下单时间");
+            assertThat(ask(customer, "一直没动").path("answer").asString()).doesNotContain("已超过", "运输中");
+        }
+    }
+
+    @Test
+    void aNewOrUnverifiedOrderNeverReusesThePreviousShipment() throws Exception {
+        try (var customer = customer()) {
+            var first = ask(customer, "DEMO-1001 物流一直没更新");
+            assertThat(first.path("answer").asString()).contains("运输中", "查看物流");
+            assertThat(ask(customer, "已经49小时了").path("answer").asString()).contains("已超过 48 小时");
+            ask(customer, "DEMO-1002 物流");
+            var delivered = ask(customer, "已经49小时没更新了");
+            assertThat(delivered.path("answer").asString()).contains("已签收", "核实").doesNotContain("运输中", "已超过");
+            assertThat(delivered.path("sources").size()).isZero();
+            assertThat(ask(customer, "那退款呢？").path("answer").asString()).contains("审核中");
+
+            for (String invalid : java.util.List.of("DEMO-1003", "DEMO-1004", "DEMO-1001 和 DEMO-1002",
+                    "XDEMO-1001 和 DEMO-1002", "订单号XDEMO-1001 和 DEMO-1002", "DEMO-1002 和 DEMO-10010")) {
+                ask(customer, "查 DEMO-1001 的物流");
+                var rejected = ask(customer, invalid + " 的物流一直没更新");
+                assertThat(rejected.path("status").asString()).isNotEqualTo("ANSWERED");
+                assertThat(rejected.path("rewrittenQuery").asString()).isEmpty();
+                assertThat(rejected.path("sources").size()).isZero();
+                var next = ask(customer, "那退款呢？");
+                assertThat(next.path("answer").asString()).doesNotContain("未申请退款", "审核中");
+            }
+        }
+    }
+
+    @Test
     void aStalledParcelGetsPolicyGuidanceButOrderQueriesStillUseTheLocalTool() throws Exception {
         try (var a = customer(); var b = customer()) {
             var first = ask(a, "我的快递一直没动");

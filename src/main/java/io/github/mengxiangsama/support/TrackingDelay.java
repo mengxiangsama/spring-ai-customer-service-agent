@@ -19,6 +19,10 @@ final class TrackingDelay {
     private static final Pattern SHORT_REPLY = Pattern.compile(
             "(?:那|现在|已经|都|等了|过了|是|整整){0,3}(" + INTERVAL.pattern() + ")"
             + "了?(?:(?:还|仍然|仍)?(?:" + STALLED + "))?了?(?:呢|怎么办)?[?？。!！]*");
+    private static final Pattern STALL_REPORT = Pattern.compile(
+            "(?:那|这单|我的|我|是|指的是|物流轨迹|物流|轨迹|快递|包裹|怎么|为什么|一直|现在|已经|都|等了|过了){0,5}"
+            + "(?:(" + INTERVAL.pattern() + ")了?)?(?:还|仍然|仍|一直)?(?:" + STALLED + ")"
+            + "了?(?:呢|怎么办)?[?？。!！]*");
     // Only compare exact elapsed amounts. “第三天” and “快两天” are not completed durations.
     private static final Pattern ELAPSED = Pattern.compile(
             "(?:我的订单|我的|这单)?(?:物流轨迹|物流状态|物流|快递|快件|包裹)(?:已经|已|连续)?(?:正好|刚好|刚满)?"
@@ -44,6 +48,29 @@ final class TrackingDelay {
     static String complete(String question) {
         var time = SHORT_REPLY.matcher(compact(question));
         return time.matches() ? "物流轨迹" + time.group(1) + "未更新，怎么办？" : question;
+    }
+
+    static String pendingInterval(String question) {
+        var time = SHORT_REPLY.matcher(compact(question));
+        return time.matches() ? time.group(1) : "";
+    }
+
+    static String orderFollowUp(String question, String pendingInterval) {
+        var report = STALL_REPORT.matcher(compact(question));
+        if (!report.matches()) {
+            return "";
+        }
+        String time = report.group(1) != null ? report.group(1) : pendingInterval;
+        return "物流轨迹" + time + "未更新，怎么办？";
+    }
+
+    // Never pass an order, its status or free-form customer notes to the retrieval model.
+    static String policyQuery(String question) {
+        String text = compact(question);
+        var report = STALL_REPORT.matcher(text);
+        String time = report.find() && report.group(1) != null && intervals(text).size() == 1
+                ? report.group(1) : "";
+        return "物流轨迹" + time + "未更新，怎么办？";
     }
 
     static boolean preservesQuestion(String original, String rewrite) {

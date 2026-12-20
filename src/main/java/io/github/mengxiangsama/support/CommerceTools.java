@@ -9,14 +9,27 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** Local read-only fixtures. Shop and customer come exclusively from the server's ToolContext. */
 final class CommerceTools {
-    record Lookup(boolean verified, String message) {}
-    private record Order(String shop, String owner, String status, String shipping, String refund) {}
+    enum Shipping {
+        IN_TRANSIT("运输中，包裹已离开分拨中心"), DELIVERED("已签收"), PENDING("未发货");
+
+        final String label;
+        Shipping(String label) {
+            this.label = label;
+        }
+    }
+
+    record Lookup(boolean verified, String message, Shipping shipping) {
+        Lookup(boolean verified, String message) {
+            this(verified, message, null);
+        }
+    }
+    private record Order(String shop, String owner, String status, Shipping shipping, String refund) {}
     private record Variant(String shop, String productId, int size) {}
 
     private static final Map<String, Order> ORDERS = Map.of(
-            "DEMO-1001", new Order("demo", "guest", "已发货", "运输中，包裹已离开分拨中心", "未申请退款"),
-            "DEMO-1002", new Order("demo", "guest", "售后处理中", "已签收", "退款申请审核中，尚未退款"),
-            "DEMO-1003", new Order("demo", "other", "待付款", "未发货", "未申请退款"),
+            "DEMO-1001", new Order("demo", "guest", "已发货", Shipping.IN_TRANSIT, "未申请退款"),
+            "DEMO-1002", new Order("demo", "guest", "售后处理中", Shipping.DELIVERED, "退款申请审核中，尚未退款"),
+            "DEMO-1003", new Order("demo", "other", "待付款", Shipping.PENDING, "未申请退款"),
             "DEMO-1004", new Order("demo", "guest", null, null, null));
 
     private static final Map<Variant, Integer> STOCK = Map.of(
@@ -53,7 +66,7 @@ final class CommerceTools {
             return new Lookup(false, "演示订单查询超时，请稍后重试或联系人工客服。");
         }
         return switch (field) {
-            case "shipping" -> new Lookup(true, "演示物流进度：" + order.shipping() + "。");
+            case "shipping" -> new Lookup(true, "演示物流进度：" + order.shipping().label + "。", order.shipping());
             case "refund" -> new Lookup(true, "演示退款进度：" + order.refund() + "。");
             case "status" -> new Lookup(true, "演示订单状态：" + order.status() + "。");
             default -> new Lookup(false, "不支持该查询。");

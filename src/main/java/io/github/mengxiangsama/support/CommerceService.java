@@ -15,7 +15,12 @@ import org.springframework.stereotype.Service;
 
 @Service
 class CommerceService {
-    record Result(String status, String answer, List<Card> products, List<SupportAgent.Source> sources) {}
+    record VerifiedOrder(String id, CommerceTools.Shipping shipping) {}
+    record Result(String status, String answer, List<Card> products, List<SupportAgent.Source> sources, VerifiedOrder order) {
+        Result(String status, String answer, List<Card> products, List<SupportAgent.Source> sources) {
+            this(status, answer, products, sources, null);
+        }
+    }
     record Card(String id, String name, String description, String price) {}
 
     private static final Pattern ORDER = Pattern.compile("(?i)(?<![A-Z0-9])DEMO-[0-9]{4}(?![A-Z0-9])");
@@ -71,17 +76,27 @@ class CommerceService {
         return Optional.of(details(product.get(), size, stock, customReturn, customerId));
     }
 
+    static String withoutOrderIds(String question) {
+        return ORDER.matcher(question).replaceAll(" ");
+    }
+
     private Result order(String question, List<String> ids, String shop, String customer) {
         if (question.matches("(?s).*(取消订单|帮我取消|改址|修改地址|帮我退|立刻退款|马上退款|发起退款).*")) {
             return plain(UNKNOWN, "这里只能查询演示订单，无法修改订单或执行退款。请通过订单页面办理或联系人工客服。");
         }
-        if (ids.size() != 1) {
+        // Reject a malformed second identifier instead of silently picking the one that parsed.
+        if (ids.size() != 1 || question.contains("[订单号]")
+                || withoutOrderIds(question).toUpperCase(Locale.ROOT).contains("DEMO-")) {
             return plain(CLARIFY, "请提供一个演示单号，例如 DEMO-1001 查物流或 DEMO-1002 查退款。请勿发送真实单号。");
         }
         String field = question.matches("(?s).*(退款|退钱|到账|钱退).*") ? "refund"
-                : question.matches("(?s).*(快递|物流|运输|包裹|到哪|派送).*") ? "shipping" : "status";
+                : question.matches("(?s).*(快递|物流|运输|包裹|到哪|派送|快件|运单|轨迹).*") ? "shipping" : "status";
         var result = tools.lookup("order", Map.of("orderId", ids.getFirst(), "field", field), shop, customer);
-        return plain(result.verified() ? ANSWERED : UNKNOWN, result.message());
+        if (!result.verified()) {
+            return plain(UNKNOWN, result.message());
+        }
+        return new Result(ANSWERED, result.message(), List.of(), List.of(),
+                new VerifiedOrder(ids.getFirst(), result.shipping()));
     }
 
     private Result recommend(String question, String shop, Integer size) {

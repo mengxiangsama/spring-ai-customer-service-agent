@@ -3,6 +3,8 @@ package io.github.mengxiangsama.support;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.net.CookieManager;
+import java.net.CookiePolicy;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -77,15 +79,64 @@ class OpenAiIntegrationTest {
     }
 
     private static JsonNode ask(int port, Map<String,String> body) throws Exception {
+        try (var client = HttpClient.newHttpClient()) {
+            return ask(client, port, body);
+        }
+    }
+
+    private static JsonNode ask(HttpClient client, int port, Map<String,String> body) throws Exception {
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/ask"))
                 .header("Content-Type", "application/json")
                 .timeout(Duration.ofSeconds(15))
                 .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)))
                 .build();
-        try (var client = HttpClient.newHttpClient()) {
-            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
-            assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
-            return JSON.readTree(response.body());
+        var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        return JSON.readTree(response.body());
+    }
+
+    @Test
+    void onlyTheGenericTrackingQuestionReachesModelsAfterAnOrderLookup(@LocalServerPort int port) throws Exception {
+        try (var client = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build()) {
+            ask(client, port, Map.of("question", "查 DEMO-1001 的物流"));
+            assertThat(calls).isEmpty();
+            var reply = ask(client, port, Map.of("question", "已经49小时没更新了"));
+            assertThat(reply.at("/sources/0/source").asString()).isEqualTo("shipping.md");
+            assertThat(calls).hasSize(2).allSatisfy(payload -> assertThat(payload)
+                    .contains("物流轨迹49小时未更新").doesNotContain("DEMO-", "运输中", "分拨中心"));
+            calls.clear();
+            var refund = ask(client, port, Map.of("question", "那退款呢？"));
+            assertThat(refund.path("answer").asString()).contains("未申请退款");
+            ask(client, port, Map.of("question", "DEMO-1003 物流一直没动"));
+            ask(client, port, Map.of("question", "XDEMO-1001 和 DEMO-1002 的物流"));
+            assertThat(calls).isEmpty();
+            var direct = ask(client, port, Map.of("question", "DEMO-1001 物流49小时没更新，备注样例甲"));
+            assertThat(direct.path("answer").asString()).contains("运输中", "已超过 48 小时");
+            assertThat(calls).hasSize(2).allSatisfy(payload -> assertThat(payload)
+                    .contains("物流轨迹49小时未更新").doesNotContain("DEMO-", "备注样例甲", "运输中", "分拨中心"));
+        }
+    }
+
+    @Test
+    void orderDigitsCannotBecomePartOfTheWaitingTime(@LocalServerPort int port) throws Exception {
+        var result = ask(port, "查物流 demo-1001 24小时没更新");
+        assertThat(result.path("answer").asString()).contains("尚未超过 48 小时").doesNotContain("已超过");
+        assertThat(calls).hasSize(2).allSatisfy(payload -> assertThat(payload)
+                .contains("物流轨迹24小时未更新").doesNotContain("0124小时", "demo-", "1001", "分拨中心"));
+    }
+
+    @Test
+    void failedPolicyLookupAfterSwitchingOrdersCannotReviveTheOldOrder(@LocalServerPort int port) throws Exception {
+        try (var client = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build()) {
+            ask(client, port, Map.of("question", "查 DEMO-1002 的物流"));
+            var reply = ask(client, port, Map.of("question", "DEMO-1001 物流53小时没更新"));
+            assertThat(reply.path("answer").asString()).contains("运输中", "人工客服").doesNotContain("已签收", "已超过");
+            assertThat(reply.path("status").asString()).isEqualTo("INSUFFICIENT_EVIDENCE");
+            assertThat(reply.path("sources").size()).isZero();
+            var next = ask(client, port, Map.of("question", "那退款呢？"));
+            assertThat(next.path("answer").asString()).contains("未申请退款").doesNotContain("审核中");
+            assertThat(calls).singleElement().satisfies(payload ->
+                    assertThat(payload).contains("53小时").doesNotContain("DEMO-", "运输中", "已签收"));
         }
     }
 
@@ -212,6 +263,11 @@ class OpenAiIntegrationTest {
         var request = JSON.readTree(exchange.getRequestBody());
         String messages = request.path("messages").toString();
         calls.add(messages);
+        if (messages.contains("物流轨迹53小时未更新")) {
+            exchange.sendResponseHeaders(400, -1);
+            exchange.close();
+            return;
+        }
         String content = messages.contains(POLICY) ? ANSWER : REWRITE;
         if (messages.contains("物流轨迹49小时未更新")) {
             content = "物流轨迹49小时已更新";

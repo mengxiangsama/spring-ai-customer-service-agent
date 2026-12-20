@@ -55,7 +55,7 @@ class Conversation {
     private State state = State.BOT;
     private Pending active;
     private String ticketId;
-    private String previous = "";
+    private AnswerRouter.Context previous = AnswerRouter.Context.EMPTY;
     private String lastProduct = "";
     private long version;
     private int misses;
@@ -155,7 +155,7 @@ class Conversation {
         }
         Pending work = queue.removeFirst();
         active = work;
-        String context = lastProduct.equals(work.product()) ? previous : "";
+        var context = lastProduct.equals(work.product()) ? previous : AnswerRouter.Context.EMPTY;
         add("customer", work.question(), work.photo() != null, null);
         var approved = work.photo() == null && work.product().isEmpty()
                 ? library.find(work.question()) : java.util.Optional.<FaqLibrary.Entry>empty();
@@ -206,6 +206,10 @@ class Conversation {
         messages.removeLast();
         version++;
         receipts.remove(work.id());
+        if (previous.order() != null) {
+            // A failed lookup may have attempted to switch orders.
+            previous = AnswerRouter.Context.EMPTY;
+        }
         active = null;
         work.receipt().future().completeExceptionally(error);
         startNext();
@@ -248,7 +252,6 @@ class Conversation {
         ticketId = null;
         messages.clear();
         receipts.clear();
-        previous = lastProduct = "";
         misses = 0;
         version++;
         return snapshot();
@@ -266,7 +269,8 @@ class Conversation {
             pending.receipt().future().complete(stateNotice(pending.question()));
         }
         queue.clear();
-        previous = lastProduct = "";
+        previous = AnswerRouter.Context.EMPTY;
+        lastProduct = "";
     }
 
     private Reply stateNotice(String question) {

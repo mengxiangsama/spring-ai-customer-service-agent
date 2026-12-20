@@ -143,7 +143,7 @@ class ConversationTest {
         }
 
         @Override
-        Result answer(String question, String previous, String product, String image) {
+        Result answer(String question, Context previous, String product, String image) {
             worker = Thread.currentThread();
             calls.add(question);
             started.countDown();
@@ -155,7 +155,8 @@ class ConversationTest {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException(error);
             }
-            return new Result(notice(question, "ANSWERED", previous + "→" + question), question);
+            return new Result(notice(question, "ANSWERED", previous.policy() + "→" + question),
+                    new Context(question, null));
         }
 
         @Override

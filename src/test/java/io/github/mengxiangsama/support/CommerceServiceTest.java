@@ -97,6 +97,17 @@ class CommerceServiceTest {
     }
 
     @Test
+    void anInvalidReferenceCannotSelectAnotherOrderInTheSameMessage() {
+        for (String question : List.of("XDEMO-1001 和 DEMO-1002 的物流", "DEMO-1001A 和 DEMO-1002 订单状态",
+                "DEMO-1002 和 DEMO-10010 的退款进度")) {
+            var result = ask(question, null);
+            assertThat(result.status()).isEqualTo("NEEDS_CLARIFICATION");
+            assertThat(result.answer()).doesNotContain("已签收", "审核中", "运输中", "售后处理中");
+        }
+        assertThat(ask("demo-1001 和 DEMO-1001 的物流", null).answer()).contains("运输中");
+    }
+
+    @Test
     void cannotRevealOrderExistenceOrChangeState() {
         var unknown = ask("查订单 DEMO-9999", null);
         assertThat(unknown.status()).isEqualTo("INSUFFICIENT_EVIDENCE");

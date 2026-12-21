@@ -243,6 +243,48 @@ class SessionApiTest {
     }
 
     @Test
+    void questionsAboutTheQueueNeverUseBankRefundTimesOrOpenTickets() throws Exception {
+        try (var customer = customer()) {
+            for (String question : java.util.List.of("转人工查退款进度要多久？", "转人工查退款进度，要等多久？",
+                    "请问转人工查退款进度，收费吗？", "转人工核实订单号 DEMO-1002 的退款进度要收费吗？")) {
+                var result = ask(customer, question);
+                assertThat(result.path("status").asString()).isEqualTo("INSUFFICIENT_EVIDENCE");
+                assertThat(result.path("answer").asString()).contains("人工", "无法确认").doesNotContain("工作日", "审核中");
+                assertThat(result.path("sources").size()).isZero();
+                assertThat(result.path("rewrittenQuery").asString()).isEmpty();
+            }
+            var cancelled = ask(customer, "请帮我转人工查退款进度，我先不转了");
+            assertThat(cancelled.path("answer").asString()).contains("未转接").doesNotContain("工作日");
+            assertThat(call(customer, "desk", null, 200).at("/stats/handoffs").asInt()).isZero();
+        }
+    }
+
+    @Test
+    void aCorrectionCanKeepAnOrderLookupWithTheBotOrSendItToTheDesk() throws Exception {
+        try (var customer = customer()) {
+            var lookup = ask(customer, "请转人工，不要转了，先帮我查一下 DEMO-1001 的物流");
+            assertThat(lookup.path("answer").asString()).contains("运输中");
+            var before = call(customer, "desk", null, 200);
+            assertThat(before.at("/session/state").asString()).isEqualTo("BOT");
+            assertThat(before.at("/stats/handoffs").asInt()).isZero();
+
+            String text = "先不转了，还是请转人工核实 DEMO-1002 的退款进度";
+            var request = Map.of("messageId", "transfer", "question", text);
+            var reply = call(customer, "ask", request, 200);
+            assertThat(reply.path("status").asString()).isEqualTo("HANDOFF_REQUESTED");
+            assertThat(reply.path("answer").asString()).doesNotContain("审核中", "未申请退款");
+            assertThat(reply.path("sources").size()).isZero();
+            call(customer, "ask", request, 200);
+            var desk = call(customer, "desk", null, 200);
+            assertThat(desk.at("/session/state").asString()).isEqualTo("WAITING");
+            assertThat(desk.at("/stats/handoffs").asInt()).isOne();
+            assertThat(desk.at("/stats/questions").asInt()).isOne();
+            assertThat(desk.at("/session/messages").valueStream()
+                    .filter(message -> message.path("text").asString().equals(text)).count()).isOne();
+        }
+    }
+
+    @Test
     void handoffWordsInFollowUpsNeverHideCustomerMessagesFromTheDesk() throws Exception {
         try (var customer = customer()) {
             var logistics = ask(customer, "不转人工，帮我查一下 DEMO-1001 的物流");

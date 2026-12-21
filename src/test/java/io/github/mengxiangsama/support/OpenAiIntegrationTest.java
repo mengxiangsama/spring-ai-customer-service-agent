@@ -85,14 +85,47 @@ class OpenAiIntegrationTest {
     }
 
     private static JsonNode ask(HttpClient client, int port, Map<String,String> body) throws Exception {
-        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/ask"))
-                .header("Content-Type", "application/json")
-                .timeout(Duration.ofSeconds(15))
-                .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)))
-                .build();
-        var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        return call(client, port, "ask", body);
+    }
+
+    private static JsonNode call(HttpClient client, int port, String path, Map<String,String> body) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/" + path))
+                .timeout(Duration.ofSeconds(15));
+        if (body != null) {
+            request.header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)));
+        }
+        var response = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
         assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
         return JSON.readTree(response.body());
+    }
+
+    @Test
+    void aHandoffWithDetailsSkipsVisionRewriteRetrievalAndGeneration(@LocalServerPort int port) throws Exception {
+        try (var client = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build()) {
+            String order = "AB" + "1234".repeat(3);
+            var transfer = ask(client, port, Map.of("question", "请帮我转人工查一下订单号" + order + "的退款进度",
+                    "image", TestPhoto.png()));
+            assertThat(transfer.path("status").asString()).isEqualTo("HANDOFF_REQUESTED");
+            assertThat(transfer.path("question").asString()).isEqualTo("请帮我转人工查一下[订单号]的退款进度");
+            assertThat(transfer.path("rewrittenQuery").asString()).isEmpty();
+            assertThat(transfer.path("sources").size()).isZero();
+            var note = ask(client, port, Map.of("question", "鞋子破损了，怎么退？"));
+            assertThat(note.path("status").asString()).isEqualTo("HANDOFF_REQUESTED");
+            var session = call(client, port, "session", null);
+            assertThat(session.toString()).doesNotContain(order, "base64");
+            String ticket = session.path("ticketId").asString();
+            call(client, port, "desk/action", Map.of("action", "ACCEPT", "ticketId", ticket));
+            var followUp = ask(client, port, Map.of("question", "那第八天呢？"));
+            assertThat(followUp.path("status").asString()).isEqualTo("HUMAN");
+            var desk = call(client, port, "desk", null);
+            assertThat(desk.at("/stats/accepted").asInt()).isOne();
+            assertThat(desk.at("/stats/questions").asInt()).isZero();
+            assertThat(desk.at("/session/messages").valueStream()
+                    .filter(m -> m.path("role").asString().equals("customer")).map(m -> m.path("text").asString()).toList())
+                    .containsExactly("请帮我转人工查一下[订单号]的退款进度", "鞋子破损了，怎么退？", "那第八天呢？");
+            assertThat(calls).isEmpty();
+        }
     }
 
     @Test

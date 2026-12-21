@@ -42,6 +42,17 @@ class AnswerRouter {
                 entry.answer(), List.of(source), List.of()), Context.EMPTY);
     }
 
+    Result route(String question, Context previous, String productId, String image, HandoffIntent intent) {
+        if (intent == HandoffIntent.WITHDRAWN) {
+            return new Result(notice(question, "ANSWERED", "本次未转接人工，您可以继续提问。"), Context.EMPTY);
+        }
+        if (intent == HandoffIntent.SERVICE_INFO) {
+            return new Result(notice(question, PolicyEvidence.INSUFFICIENT,
+                    "当前无法确认人工客服的排队时间或收费标准。如需人工核实，请点击「转人工」。"), Context.EMPTY);
+        }
+        return answer(question, previous, productId, image);
+    }
+
     Result answer(String question, Context previous, String productId, String image) {
         String text = question;
         if (image != null) {

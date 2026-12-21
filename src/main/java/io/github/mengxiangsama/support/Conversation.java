@@ -10,7 +10,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.regex.Pattern;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -30,21 +29,9 @@ class Conversation {
     record Ask(String question, String messageId, String productId, String image) {}
     record Action(String action, String text, String ticketId) {}
     private record Receipt(String fingerprint, CompletableFuture<Reply> future) {}
-    private record Pending(String id, String question, String product, String photo, Receipt receipt) {}
+    private record Pending(String id, String question, String product, String photo, Receipt receipt, HandoffIntent intent) {}
 
     private static final int MAX_PENDING = 8;
-    private static final Pattern CLAUSE = Pattern.compile("[，,。！？!?；;\\r\\n]+");
-    private static final Pattern CANCEL_HANDOFF = Pattern.compile(
-            "(?:不要|不用|不想|不需要|别|无需|取消|不转).{0,6}(?:人工|真人)|^(?:算了|不用了|先?别转了|取消转接)$");
-    private static final Pattern NEED_QUESTION = Pattern.compile("(?:请问)?我?需要.*吗");
-    private static final Pattern REQUEST_HUMAN = Pattern.compile(
-            "(?:你好|您好|那就|还是|现在|马上|请问)?"
-            + "(?:能不能|可不可以|能否|可以|能|我想要?|我要|我需要|我希望|需要|想要?)?"
-            + "(?:麻烦[你您]?|请[你您]?)?(?:给我|帮我|为我)?"
-            + "(?:转接?(?:到|给)?|接通|联系|换|找|叫|接入)?(?:一个|一位|个|位|一下|下)?"
-            + "(?:人工|真人)(?:客服|服务|坐席|专员)?"
-            + "(?:(?:帮我|来)?(?:处理|帮忙|解决|协助|接入|咨询|投诉)(?:一下|下)?(?:退款|退货|售后)?)?"
-            + "(?:可以吗|行吗|好吗|吧|吗|呢|谢谢)?");
 
     private final AnswerRouter router;
     private final FaqLibrary library = new FaqLibrary();
@@ -102,7 +89,8 @@ class Conversation {
             return state == State.BOT ? saved.future() : CompletableFuture.completedFuture(stateNotice(question));
         }
 
-        boolean handoff = state == State.BOT && requestsHandoff(question);
+        var intent = state == State.BOT ? HandoffIntent.detect(question) : HandoffIntent.OTHER;
+        boolean handoff = intent == HandoffIntent.TRANSFER;
         if (!handoff && state == State.BOT && queue.size() >= MAX_PENDING) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
         }
@@ -128,25 +116,10 @@ class Conversation {
             }
             receipt.future().complete(stateNotice(question));
         } else {
-            queue.addLast(new Pending(id, question, product, image, receipt));
+            queue.addLast(new Pending(id, question, product, image, receipt, intent));
             startNext();
         }
         return receipt.future();
-    }
-
-    private static boolean requestsHandoff(String question) {
-        // A customer may change their mind. Honor the last explicit request or cancellation.
-        String[] clauses = CLAUSE.split(question.replaceAll("\\h+", ""));
-        for (int i = clauses.length - 1; i >= 0; i--) {
-            String clause = clauses[i];
-            if (CANCEL_HANDOFF.matcher(clause).find()) {
-                return false;
-            }
-            if (REQUEST_HUMAN.matcher(clause).matches() && !NEED_QUESTION.matcher(clause).matches()) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private void startNext() {
@@ -163,7 +136,7 @@ class Conversation {
             long start = System.nanoTime();
             try {
                 var result = approved.map(router::approvedAnswer)
-                        .orElseGet(() -> router.answer(work.question(), context, work.product(), work.photo()));
+                        .orElseGet(() -> router.route(work.question(), context, work.product(), work.photo(), work.intent()));
                 finish(work, result, (System.nanoTime() - start) / 1_000_000);
             } catch (RuntimeException e) {
                 fail(work, e);

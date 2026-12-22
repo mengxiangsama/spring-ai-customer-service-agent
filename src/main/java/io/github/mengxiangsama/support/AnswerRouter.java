@@ -23,11 +23,12 @@ class AnswerRouter {
 
     record Reply(String mode, String question, String status, String rewrittenQuery, String answer,
                  List<SupportAgent.Source> sources, List<CommerceService.Card> products) {}
-    record Context(String policy, CommerceService.VerifiedOrder order, String pendingInterval) {
+    record Context(String policy, CommerceService.VerifiedOrder order, String pendingInterval,
+                   ProductQuery product) {
         static final Context EMPTY = new Context("", null);
 
         Context(String policy, CommerceService.VerifiedOrder order) {
-            this(policy, order, "");
+            this(policy, order, "", null);
         }
     }
     record Result(Reply reply, Context context) {}
@@ -61,7 +62,7 @@ class AnswerRouter {
                 String help = agent.info().mode().equals("demo") ? "离线演示无法识别图片。" : "图片无法确认商品情况。";
                 return new Result(notice(question, "NEEDS_CLARIFICATION",
                         help + "请用文字补充商品和遇到的问题，例如“杯子破损，如何申请售后？”"),
-                        previous.order() == null ? previous : Context.EMPTY);
+                        previous.order() == null && previous.product() == null ? previous : Context.EMPTY);
             }
             text = hint + question;
         }
@@ -77,19 +78,19 @@ class AnswerRouter {
                 if (!TrackingDelay.stalled(previous.policy())) {
                     return new Result(notice(question, "NEEDS_CLARIFICATION",
                             "请确认这段时间是指物流轨迹一直没有更新，还是从下单或发货起算？"),
-                            new Context("", order, TrackingDelay.pendingInterval(text)));
+                            new Context("", order, TrackingDelay.pendingInterval(text), null));
                 }
                 text = order.id() + " " + TrackingDelay.complete(text);
             }
         }
-        var result = commerce.answer(text, productId, "demo", "guest");
+        var result = commerce.answer(text, productId, "demo", "guest", image == null ? previous.product() : null);
         if (result.isPresent()) {
             var data = result.get();
             if (data.order() != null && data.order().shipping() != null && TrackingDelay.stalled(text)) {
                 return delayedShipment(question, text, data);
             }
             return new Result(new Reply(agent.info().mode(), question, data.status(), "",
-                    data.answer(), data.sources(), data.products()), new Context("", data.order()));
+                    data.answer(), data.sources(), data.products()), new Context("", data.order(), "", data.product()));
         }
         var policy = agent.ask(text, previous.order() == null ? previous.policy() : "");
         return new Result(new Reply(policy.mode(), question, policy.status(), Privacy.mask(policy.rewrittenQuery()),

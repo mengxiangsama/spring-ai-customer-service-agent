@@ -72,10 +72,10 @@ class Conversation {
     synchronized CompletableFuture<Reply> submit(Ask ask) {
         String text = ask.question() == null ? "" : ask.question();
         String image = ask.image() == null || ask.image().isBlank() ? null : ask.image();
-        String product = ask.productId() == null ? "" : ask.productId();
+        String product = ask.productId();
         String id = ask.messageId() == null ? UUID.randomUUID().toString() : ask.messageId();
         if ((text.isBlank() && image == null) || text.length() > 500
-                || !id.matches("[a-zA-Z0-9_-]{1,80}") || !product.matches("[a-zA-Z0-9_-]{0,60}")
+                || !id.matches("[a-zA-Z0-9_-]{1,80}") || product != null && !product.matches("[a-zA-Z0-9_-]{0,60}")
                 || (image != null && image.length() > 2_796_240)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请检查输入内容");
         }
@@ -128,9 +128,11 @@ class Conversation {
         }
         Pending work = queue.removeFirst();
         active = work;
-        var context = lastProduct.equals(work.product()) ? previous : AnswerRouter.Context.EMPTY;
+        // The catalogue resolves a named product against the selected card when the queued turn actually starts.
+        var context = previous.product() != null || work.product() == null || work.product().equals(lastProduct)
+                ? previous : AnswerRouter.Context.EMPTY;
         add("customer", work.question(), work.photo() != null, null);
-        var approved = work.photo() == null && work.product().isEmpty()
+        var approved = work.photo() == null && (work.product() == null || work.product().isEmpty())
                 ? library.find(work.question()) : java.util.Optional.<FaqLibrary.Entry>empty();
         Thread.startVirtualThread(() -> {
             long start = System.nanoTime();
@@ -179,8 +181,8 @@ class Conversation {
         messages.removeLast();
         version++;
         receipts.remove(work.id());
-        if (previous.order() != null) {
-            // A failed lookup may have attempted to switch orders.
+        if (previous.order() != null || previous.product() != null) {
+            // A failed lookup may have attempted to switch orders or products.
             previous = AnswerRouter.Context.EMPTY;
         }
         active = null;
@@ -266,7 +268,8 @@ class Conversation {
     private static String fingerprint(String text, String product, String image) {
         try {
             var digest = MessageDigest.getInstance("SHA-256");
-            digest.update((text + "\0" + product + "\0").getBytes(StandardCharsets.UTF_8));
+            // Omission continues a question, while an empty id explicitly clears the selection.
+            digest.update((text + "\0" + (product == null ? ":" : product) + "\0").getBytes(StandardCharsets.UTF_8));
             if (image != null) {
                 digest.update(image.getBytes(StandardCharsets.UTF_8));
             }

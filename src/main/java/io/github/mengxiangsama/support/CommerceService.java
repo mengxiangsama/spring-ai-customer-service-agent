@@ -16,15 +16,15 @@ import org.springframework.stereotype.Service;
 @Service
 class CommerceService {
     record VerifiedOrder(String id, CommerceTools.Shipping shipping) {}
-    record Result(String status, String answer, List<Card> products, List<SupportAgent.Source> sources, VerifiedOrder order) {
+    record Result(String status, String answer, List<Card> products, List<SupportAgent.Source> sources,
+                  VerifiedOrder order, ProductQuery product) {
         Result(String status, String answer, List<Card> products, List<SupportAgent.Source> sources) {
-            this(status, answer, products, sources, null);
+            this(status, answer, products, sources, null, null);
         }
     }
     record Card(String id, String name, String description, String price) {}
 
     private static final Pattern ORDER = Pattern.compile("(?i)(?<![A-Z0-9])DEMO-[0-9]{4}(?![A-Z0-9])");
-    private static final Pattern SIZE = Pattern.compile("(?<![0-9])([0-9]{2})\\s*码");
     private static final String ANSWERED = "ANSWERED";
     private static final String CLARIFY = "NEEDS_CLARIFICATION";
     private static final String UNKNOWN = "INSUFFICIENT_EVIDENCE";
@@ -37,6 +37,10 @@ class CommerceService {
     }
 
     Optional<Result> answer(String question, String productId, String shopId, String customerId) {
+        return answer(question, productId, shopId, customerId, null);
+    }
+
+    Optional<Result> answer(String question, String productId, String shopId, String customerId, ProductQuery previous) {
         var orders = ORDER.matcher(question).results().map(m -> m.group().toUpperCase(Locale.ROOT)).distinct().toList();
         String intent = question.replace("[订单号]", "");
         boolean orderQuery = intent.matches("(?is).*(DEMO-|订单号|订单状态|订单进度|查订单|我的退款进度).*");
@@ -47,9 +51,13 @@ class CommerceService {
             return Optional.of(order(question, orders, shopId, customerId));
         }
 
+        // Both sizes matter for a size exchange. It is not a multi-product stock lookup.
+        if (PolicyQuestion.asksSizeExchange(question)) {
+            return Optional.empty();
+        }
         var items = catalog.products(shopId);
         var named = items.stream().filter(p -> question.contains(p.name())).toList();
-        var sizes = SIZE.matcher(question).results().map(m -> Integer.valueOf(m.group(1))).distinct().toList();
+        var sizes = PolicyQuestion.sizes(question).stream().distinct().toList();
         if (named.size() > 1 || sizes.size() > 1) {
             return Optional.of(plain(CLARIFY, "请一次选择一款商品和一个尺码。"));
         }
@@ -57,23 +65,19 @@ class CommerceService {
         if (question.matches("(?s).*(推荐|帮我挑|帮我选).*")) {
             return Optional.of(recommend(question, shopId, size));
         }
-        boolean stock = question.matches("(?s).*(现货|有货|库存|缺货|断货).*") && !question.contains("发货");
-        boolean customReturn = question.contains("定制") && question.matches("(?s).*(能退|可以退|退货|退吗|可退|怎么退).*");
-        boolean detail = question.matches("(?s).*(价格|多少钱|哪些码|什么码|哪些尺码|商品详情|介绍一下).*")
-                || named.stream().anyMatch(p -> p.name().equals(question.strip()));
-        // A product mention alone does not turn a policy question into a catalogue lookup.
-        if (question.matches("(?s).*(运费|邮费|快递费|提现).*")
-                || !customReturn && question.matches("(?s).*(不合脚|退货|退款|怎么退|能退|破损|寄回).*")
-                || size == null && !stock && !customReturn && !detail) {
+        var resolved = ProductQuery.resolve(question, shopId, productId, named.isEmpty() ? null : named.getFirst(),
+                size, previous);
+        if (resolved.isEmpty()) {
             return Optional.empty();
         }
-        var product = named.isEmpty() ? items.stream().filter(p -> p.id().equals(productId)).findFirst()
-                : Optional.of(named.getFirst());
+        var query = resolved.get();
+        var product = items.stream().filter(p -> p.id().equals(query.id())).findFirst();
         if (product.isEmpty()) {
             return Optional.of(new Result(CLARIFY, "请先告诉我商品名称，或选择要咨询的商品。",
-                    items.stream().map(CommerceCatalog.Product::card).toList(), List.of()));
+                    items.stream().map(CommerceCatalog.Product::card).toList(), List.of(), null,
+                    new ProductQuery(shopId, null, query.size(), query.stock(), query.customReturn())));
         }
-        return Optional.of(details(product.get(), size, stock, customReturn, customerId));
+        return Optional.of(details(product.get(), query, customerId));
     }
 
     static String withoutOrderIds(String question) {
@@ -96,7 +100,7 @@ class CommerceService {
             return plain(UNKNOWN, result.message());
         }
         return new Result(ANSWERED, result.message(), List.of(), List.of(),
-                new VerifiedOrder(ids.getFirst(), result.shipping()));
+                new VerifiedOrder(ids.getFirst(), result.shipping()), null);
     }
 
     private Result recommend(String question, String shop, Integer size) {
@@ -113,11 +117,14 @@ class CommerceService {
                 .filter(p -> p.id().equals(d.getMetadata().get("key"))).findFirst().orElseThrow().card()).toList();
         String answer = cards.stream().map(c -> c.name() + "（" + c.price() + "）" + c.description())
                 .collect(Collectors.joining("\n"));
-        return new Result(ANSWERED, answer, cards, hits.stream().map(CommerceService::source).toList());
+        var focus = cards.size() == 1 ? new ProductQuery(shop, cards.getFirst().id(), size, false, false) : null;
+        return new Result(ANSWERED, answer, cards, hits.stream().map(CommerceService::source).toList(), null, focus);
     }
 
-    private Result details(CommerceCatalog.Product product, Integer size, boolean stock,
-                           boolean customReturn, String customer) {
+    private Result details(CommerceCatalog.Product product, ProductQuery query, String customer) {
+        Integer size = query.size();
+        boolean stock = query.stock();
+        boolean customReturn = query.customReturn();
         var sources = new ArrayList<SupportAgent.Source>();
         var answer = new StringBuilder();
         String status = ANSWERED;
@@ -153,7 +160,7 @@ class CommerceService {
                 status = UNKNOWN;
             }
         }
-        return new Result(status, answer.toString(), List.of(product.card()), List.copyOf(sources));
+        return new Result(status, answer.toString(), List.of(product.card()), List.copyOf(sources), null, query);
     }
 
     private static Result plain(String status, String answer) {

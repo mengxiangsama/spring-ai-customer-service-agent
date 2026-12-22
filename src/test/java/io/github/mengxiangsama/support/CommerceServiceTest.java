@@ -74,6 +74,24 @@ class CommerceServiceTest {
     }
 
     @Test
+    void rewritingAnExchangeMustKeepTheDirectionAndBothSizes() {
+        String question = "鞋子不合脚，42 码能换成 41 码吗？";
+        assertThat(PolicyQuestion.preservesSizeExchange(question, "换码规则 42码换41码")).isTrue();
+        assertThat(PolicyQuestion.preservesSizeExchange(question, "换码 41码换42码")).isFalse();
+        assertThat(PolicyQuestion.preservesSizeExchange(question, "42码和41码退货流程")).isFalse();
+        assertThat(PolicyQuestion.preservesSizeExchange(question, "换码条件")).isFalse();
+    }
+
+    @Test
+    void aPendingQuestionCannotSelectTheSameIdInAnotherShop() {
+        var first = ask("云步轻跑鞋有货吗", null);
+        var outlet = service.answer("39码", null, "outlet", "guest", first.product()).orElseThrow();
+        assertThat(outlet.status()).isEqualTo("NEEDS_CLARIFICATION");
+        assertThat(outlet.sources()).isEmpty();
+        assertThat(outlet.answer()).doesNotContain("有现货", "缺货");
+    }
+
+    @Test
     void distinguishesOutOfStockFromUnknownStockAndDifferentVariants() {
         assertThat(ask("42 码有现货吗？", "shoe-1").answer()).contains("缺货");
         assertThat(ask("41 码有现货吗？", "shoe-1").answer()).contains("有现货");

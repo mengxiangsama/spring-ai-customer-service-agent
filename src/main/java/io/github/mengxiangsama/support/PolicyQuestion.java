@@ -1,5 +1,6 @@
 package io.github.mengxiangsama.support;
 
+import java.util.List;
 import java.util.regex.Pattern;
 
 /** Complete only a short reply to a known policy question. Never concatenate the transcript. */
@@ -9,6 +10,8 @@ final class PolicyQuestion {
             "(?:那|如果|要是|已经|现在|到了|是|签收后?|收货后?|收到后?)*第?" + DAY
                     + "[天日](?:了|呢|还能退吗|能退吗|怎么办|可以吗)*[?？。!！]*");
     private static final Pattern RECEIVED_DAY = Pattern.compile("(?:签收|收货|收到)(?:后|已经|的)*第?" + DAY + "[天日]");
+
+    private static final Pattern SHOE_SIZE = Pattern.compile("(?<![0-9])([0-9]{2})\\s*码");
 
     enum Delivery { UNKNOWN, BEFORE_RECEIPT, RECEIVED }
 
@@ -88,6 +91,21 @@ final class PolicyQuestion {
         int tens = ten == 0 ? 1 : digits.indexOf(value.charAt(0));
         int ones = ten == value.length() - 1 ? 0 : digits.indexOf(value.charAt(ten + 1));
         return tens * 10 + ones;
+    }
+
+    static List<Integer> sizes(String question) {
+        return SHOE_SIZE.matcher(question).results().map(m -> Integer.valueOf(m.group(1))).toList();
+    }
+
+    static boolean asksSizeExchange(String question) {
+        String text = compact(question);
+        return has(text, "换码", "换尺码")
+                || text.contains("换货") && SHOE_SIZE.matcher(text).find()
+                || text.matches(".*[0-9]{2}码(?:能|可以|想|要)?换成?[0-9]{2}码.*");
+    }
+
+    static boolean preservesSizeExchange(String question, String rewrite) {
+        return !asksSizeExchange(question) || asksSizeExchange(rewrite) && sizes(question).equals(sizes(rewrite));
     }
 
     static boolean asksReturn(String text) {

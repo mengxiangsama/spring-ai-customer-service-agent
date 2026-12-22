@@ -129,6 +129,34 @@ class OpenAiIntegrationTest {
     }
 
     @Test
+    void aReturnPolicyCannotEstablishThatASizeExchangeIsAvailable(@LocalServerPort int port) throws Exception {
+        String question = "鞋子不合脚，42码能换成41码吗？";
+        var result = ask(port, question);
+        assertThat(calls).satisfiesExactly(
+                rewrite -> assertThat(rewrite).contains(question),
+                embedding -> assertThat(embedding).isEqualTo(question));
+        assertThat(result.path("status").asString()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        assertThat(result.path("sources").size()).isZero();
+        assertThat(result.path("answer").asString()).contains("换码", "人工客服").doesNotContain(POLICY);
+    }
+
+    @Test
+    void onlyTheRecommendationNeedsEmbeddingWhenStockIsCheckedLocally(@LocalServerPort int port) throws Exception {
+        try (var client = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build()) {
+            var recommendation = ask(client, port, Map.of("question", "推荐一双 44 码的鞋"));
+            assertThat(recommendation.at("/products/0/id").asString()).isEqualTo("shoe-2");
+            assertThat(calls).containsExactly("推荐一双 44 码的鞋");
+            calls.clear();
+            var unknown = ask(client, port, Map.of("question", "有现货吗？"));
+            assertThat(unknown.path("answer").asString()).contains("山行徒步鞋", "44 码", "暂无");
+            var stock = ask(client, port, Map.of("question", "那42码呢？"));
+            assertThat(stock.path("answer").asString()).contains("山行徒步鞋", "有现货");
+            assertThat(stock.at("/sources/0/source").asString()).isEqualTo("catalog/demo/shoe-2");
+            assertThat(calls).isEmpty();
+        }
+    }
+
+    @Test
     void onlyTheGenericTrackingQuestionReachesModelsAfterAnOrderLookup(@LocalServerPort int port) throws Exception {
         try (var client = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build()) {
             ask(client, port, Map.of("question", "查 DEMO-1001 的物流"));

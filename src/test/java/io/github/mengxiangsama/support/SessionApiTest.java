@@ -25,6 +25,124 @@ class SessionApiTest {
     private final JsonMapper json = JsonMapper.builder().build();
 
     @Test
+    void aSingleRecommendationCarriesTheProductButNotAnAssumptionOfStock() throws Exception {
+        try (var customer = customer()) {
+            var card = ask(customer, "推荐一双适合慢跑的鞋");
+            assertThat(card.at("/products/0/id").asString()).isEqualTo("shoe-1");
+            assertThat(ask(customer, "多少钱？").path("answer").asString()).contains("云步轻跑鞋", "¥299");
+            var sizes = ask(customer, "有 42 码吗？");
+            assertThat(sizes.path("answer").asString()).contains("云步轻跑鞋", "不代表当前有货");
+            assertThat(ask(customer, "那有现货吗？").path("answer").asString()).contains("42 码", "暂时缺货");
+            var change = ask(customer, "那 41 码呢？");
+            assertThat(change.path("answer").asString()).contains("云步轻跑鞋", "41 码", "有现货");
+            assertThat(change.at("/sources/0/source").asString()).isEqualTo("catalog/demo/shoe-1");
+            var custom = ask(customer, "这款定制款能退吗？");
+            assertThat(custom.at("/sources/0/source").asString()).isEqualTo("catalog/demo/shoes-returns-2025-01-01");
+            assertThat(custom.path("answer").asString()).contains("人工客服").doesNotContain("库存", "41 码");
+        }
+    }
+
+    @Test
+    void missingProductAndMissingSizeCanBeSuppliedInEitherOrder() throws Exception {
+        try (var a = customer(); var b = customer()) {
+            assertThat(ask(a, "山行徒步鞋有现货吗？").path("answer").asString()).contains("查询库存的尺码");
+            assertThat(ask(b, "42 码有货吗？").path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            var stock = ask(a, "42码");
+            assertThat(stock.path("answer").asString()).contains("山行徒步鞋", "42 码", "有现货");
+            assertThat(stock.path("question").asString()).isEqualTo("42码");
+            assertThat(ask(b, "云步轻跑鞋").path("answer").asString()).contains("42 码", "暂时缺货");
+            var missing = ask(a, "那41码呢？");
+            assertThat(missing.path("status").asString()).isEqualTo("INSUFFICIENT_EVIDENCE");
+            assertThat(missing.path("answer").asString()).contains("暂无", "人工客服").doesNotContain("暂时缺货");
+            assertThat(ask(a, "有42码吗？").path("answer").asString()).contains("不代表当前有货");
+            ask(b, "山行徒步鞋有库存吗？");
+            assertThat(ask(b, "42").path("answer").asString()).contains("山行徒步鞋", "有现货");
+        }
+    }
+
+    @Test
+    void aNamedProductOverridesAnOldSelectionAndNewSelectionsDoNotInheritSizes() throws Exception {
+        try (var customer = customer()) {
+            var switched = call(customer, "ask", Map.of("question", "山行徒步鞋 42 码有货吗？", "productId", "shoe-1"), 200);
+            assertThat(switched.at("/products/0/id").asString()).isEqualTo("shoe-2");
+            var current = ask(customer, "这双还有货吗？");
+            assertThat(current.path("answer").asString()).contains("山行徒步鞋", "有现货").doesNotContain("云步");
+            var previous = call(customer, "ask", Map.of("question", "有现货吗？", "productId", "shoe-1"), 200);
+            assertThat(previous.path("answer").asString()).contains("云步轻跑鞋", "查询库存的尺码");
+            var size = call(customer, "ask", Map.of("question", "42码", "productId", "shoe-1"), 200);
+            assertThat(size.path("answer").asString()).contains("云步轻跑鞋", "暂时缺货");
+            var different = ask(customer, "山行徒步鞋有库存吗？");
+            assertThat(different.path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            var exact = call(customer, "ask", Map.of("question", "42码", "productId", "shoe-2"), 200);
+            assertThat(exact.path("answer").asString()).contains("山行徒步鞋", "有现货");
+        }
+    }
+
+    @Test
+    void anotherStyleOrAnUnknownNameNeverUsesStockFromTheCurrentCard() throws Exception {
+        try (var customer = customer()) {
+            for (String text : java.util.List.of("另一双有现货吗？", "换一款，42码有货吗？", "飞鱼板鞋42码有货吗？",
+                    "那跑鞋有货吗？", "还有别的款式有货吗？", "另一款多少钱？")) {
+                ask(customer, "山行徒步鞋42码有货吗？");
+                var reply = call(customer, "ask", Map.of("question", text, "productId", "shoe-2"), 200);
+                assertThat(reply.path("status").asString()).as(text).isEqualTo("NEEDS_CLARIFICATION");
+                assertThat(reply.path("sources").size()).isZero();
+                assertThat(reply.path("answer").asString()).doesNotContain("山行", "有现货", "缺货", "¥");
+            }
+            ask(customer, "山行徒步鞋42码有货吗？");
+            ask(customer, "另一双有现货吗？");
+            assertThat(ask(customer, "云步轻跑鞋").path("answer").asString()).contains("查询库存的尺码");
+        }
+    }
+
+    @Test
+    void aProductChoiceCanConfirmOrCorrectTheRequestedSize() throws Exception {
+        try (var customer = customer()) {
+            ask(customer, "42 码有货吗？");
+            assertThat(ask(customer, "就山行徒步鞋").path("answer").asString()).contains("42 码", "有现货");
+            call(customer, "session/reset", Map.of(), 200);
+            ask(customer, "42 码有货吗？");
+            var revised = ask(customer, "选云步轻跑鞋 41 码");
+            assertThat(revised.path("answer").asString()).contains("41 码", "有现货").doesNotContain("42 码");
+            assertThat(ask(customer, "那山行徒步鞋呢？").at("/products/0/id").asString()).isEqualTo("shoe-2");
+        }
+    }
+
+    @Test
+    void exchangingAPurchasedSizeIsNotAStockLookup() throws Exception {
+        try (var customer = customer()) {
+            ask(customer, "云步轻跑鞋有库存吗？");
+            var exchange = ask(customer, "我想换货，42码换41码");
+            assertThat(exchange.path("status").asString()).isEqualTo("INSUFFICIENT_EVIDENCE");
+            assertThat(exchange.path("answer").asString()).contains("换码", "人工客服").doesNotContain("现货", "选择一款");
+            assertThat(exchange.path("sources").size()).isZero();
+            assertThat(exchange.path("products").size()).isZero();
+            assertThat(ask(customer, "41码").path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+        }
+    }
+
+    @Test
+    void aClearedAmbiguousOrUnrelatedSelectionCannotReviveStockContext() throws Exception {
+        try (var customer = customer()) {
+            ask(customer, "云步轻跑鞋有库存吗？");
+            var clear = Map.of("question", "42码", "productId", "", "messageId", "clear");
+            assertThat(call(customer, "ask", clear, 200).path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            call(customer, "ask", Map.of("question", "42码", "messageId", "clear"), 409);
+            ask(customer, "云步轻跑鞋 42 码有货吗？");
+            assertThat(ask(customer, "推荐一下鞋子").path("products").size()).isEqualTo(2);
+            assertThat(ask(customer, "这双还有货吗？").path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            ask(customer, "云步轻跑鞋有库存吗？");
+            var policy = ask(customer, "鞋子不合脚怎么退？");
+            assertThat(policy.at("/sources/0/source").asString()).isEqualTo("returns.md");
+            assertThat(ask(customer, "那第八天呢？").path("answer").asString()).contains("超过", "例外");
+            assertThat(ask(customer, "42码").path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            ask(customer, "山行徒步鞋有库存吗？");
+            call(customer, "session/reset", Map.of(), 200);
+            assertThat(ask(customer, "42码").path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+        }
+    }
+
+    @Test
     void clientsHaveSeparateHistoriesAndIndependentTickets() throws Exception {
         try (var a = customer(); var b = customer()) {
             ask(a, "鞋子不合脚，怎么退？");

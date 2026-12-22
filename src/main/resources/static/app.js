@@ -336,8 +336,11 @@ async function submit(path, body, handoff = false) {
     const data = await request(path, body);
     if (current !== operation) return;
     clearDraft(path === "ask");
-    if (path === "ask") showMode(data.mode);
-    else renderSession(data, true);
+    if (path === "ask") {
+      showMode(data.mode);
+      // Only this turn can select a new card. Polling history must not undo a manual clear.
+      selected = data.products?.length === 1 && data.sources?.length ? data.products[0] : undefined;
+    } else renderSession(data, true);
     statusMessage();
   } catch (error) {
     if (current !== operation) return;
@@ -355,7 +358,8 @@ async function submit(path, body, handoff = false) {
 }
 
 function ask(question, handoff = false) {
-  const payload = { question, productId: selected?.id, image: photo };
+  // An explicit clear differs from a reply that omits a product while filling in a missing detail.
+  const payload = { question, productId: selected === null ? "" : selected?.id, image: photo };
   // Retries of the same draft use the same server-side idempotency key.
   if (!retry || retry.question !== question || retry.productId !== payload.productId || retry.image !== photo) {
     retry = { ...payload, messageId: crypto.randomUUID() };

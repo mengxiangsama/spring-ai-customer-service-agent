@@ -229,6 +229,13 @@
     "forbidden": ["7 天内", "寄回", "填写运单号"]
   },
   {
+    "question": "鞋子不合脚，42 码能换成 41 码吗？",
+    "status": "INSUFFICIENT_EVIDENCE",
+    "evidence": {},
+    "required": ["换码", "人工客服"],
+    "forbidden": ["退货退款", "签收后 7 天", "有现货", "已为您换货"]
+  },
+  {
     "previous": "怎么退款？",
     "question": "我还没收到退款",
     "status": "ANSWERED",

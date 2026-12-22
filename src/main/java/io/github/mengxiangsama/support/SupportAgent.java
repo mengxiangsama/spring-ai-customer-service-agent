@@ -62,7 +62,8 @@ class SupportAgent {
                     boolean lostDelivery = (PolicyQuestion.asksReturn(standalone) || PolicyQuestion.asksRefundSteps(standalone))
                             && PolicyQuestion.delivery(standalone) == PolicyQuestion.Delivery.BEFORE_RECEIPT
                             && PolicyQuestion.delivery(rewritten.text()) != PolicyQuestion.Delivery.BEFORE_RECEIPT;
-                    if (lostDelivery || !ReturnPostage.preservesQuestion(standalone, rewritten.text())
+                    if (lostDelivery || !PolicyQuestion.preservesSizeExchange(standalone, rewritten.text())
+                            || !ReturnPostage.preservesQuestion(standalone, rewritten.text())
                             || !RefundTiming.preservesQuestion(standalone, rewritten.text())
                             || !TrackingDelay.preservesQuestion(standalone, rewritten.text())) {
                         rewritten = input;

@@ -36,6 +36,10 @@ record PolicyEvidence(String status, String reply, List<Document> sources, List<
                     ReturnPostage.missingEvidence(question));
         }
 
+        if (PolicyQuestion.asksSizeExchange(question)) {
+            return select(candidates, line -> has(line, "换码", "换尺码", "更换其他尺码"),
+                    "现有店铺规则没有说明换码条件，请联系人工客服核实能否更换尺码。");
+        }
         boolean returns = PolicyQuestion.asksReturn(question);
         if (!returns && RefundTiming.aboutArrival(question)) {
             String duration = RefundTiming.duration(question);

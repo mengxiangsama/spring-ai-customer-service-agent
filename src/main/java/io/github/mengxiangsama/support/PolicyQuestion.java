@@ -5,12 +5,6 @@ import java.util.regex.Pattern;
 
 /** Complete only a short reply to a known policy question. Never concatenate the transcript. */
 final class PolicyQuestion {
-    private static final String DAY = "([0-9]{1,3}|[一二两三四五六七八九十]{1,3})";
-    private static final Pattern DAY_REPLY = Pattern.compile(
-            "(?:那|如果|要是|已经|现在|到了|是|签收后?|收货后?|收到后?)*第?" + DAY
-                    + "[天日](?:了|呢|还能退吗|能退吗|怎么办|可以吗)*[?？。!！]*");
-    private static final Pattern RECEIVED_DAY = Pattern.compile("(?:签收|收货|收到)(?:后|已经|的)*第?" + DAY + "[天日]");
-
     private static final Pattern SHOE_SIZE = Pattern.compile("(?<![0-9])([0-9]{2})\\s*码");
 
     enum Delivery { UNKNOWN, BEFORE_RECEIPT, RECEIVED }
@@ -45,34 +39,10 @@ final class PolicyQuestion {
             return TrackingDelay.complete(question);
         }
         String compact = compact(question);
-        var day = DAY_REPLY.matcher(compact);
-        if (day.matches() && canFollowUpReturn(previous)) {
-            String product = previous.contains("鞋") ? "鞋子" : "商品";
-            String reason = previous.contains("不合脚") ? "不合脚" : "";
-            return product + reason + "，签收第" + day.group(1) + "天还能申请退货吗？";
-        }
         if (ORDER_REPLY.matcher(compact).matches() && asksRefundSteps(previous)) {
             return compact.replaceFirst("(?:怎么退|怎么办)?[?？。!！]*$", "") + "，怎么申请退款？";
         }
-        return question;
-    }
-
-    private static boolean canFollowUpReturn(String previous) {
-        Delivery state = delivery(previous);
-        return state != Delivery.BEFORE_RECEIPT
-                && (asksReturn(previous) || (state == Delivery.RECEIVED && asksRefundSteps(previous)));
-    }
-
-    static boolean needsDayContext(String question) {
-        return DAY_REPLY.matcher(compact(question)).matches();
-    }
-
-    static int daySinceReceipt(String question) {
-        var day = RECEIVED_DAY.matcher(compact(question));
-        if (!day.find()) {
-            return -1;
-        }
-        return parseNumber(day.group(1));
+        return ReturnWindow.complete(question, previous);
     }
 
     static int parseNumber(String number) {
@@ -111,6 +81,7 @@ final class PolicyQuestion {
     static boolean asksReturn(String text) {
         text = RefundTiming.normalizeTopic(text);
         return has(text, "退货", "退掉", "不合脚", "鞋小", "尺码", "不合适", "寄回", "能退吗", "可以退吗")
+                || text.matches("(?s).*能不能退(?!款|钱).*")
                 || text.replace("怎么退款", "").replace("怎么退钱", "").contains("怎么退");
     }
 

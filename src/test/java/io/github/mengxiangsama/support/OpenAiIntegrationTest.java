@@ -202,6 +202,24 @@ class OpenAiIntegrationTest {
     }
 
     @Test
+    void theModelCannotMoveOrDropTheReceiptDay(@LocalServerPort int port) throws Exception {
+        for (String question : List.of("签收第八天还能退吗？", "收到货已经八天了，还能退吗？", "签收第七天还能退吗？")) {
+            calls.clear();
+            var answer = ask(port, question);
+            assertThat(calls).satisfiesExactly(
+                    rewrite -> assertThat(rewrite).contains(question),
+                    embedding -> assertThat(embedding).isEqualTo(question));
+            assertThat(answer.path("rewrittenQuery").asString()).isEqualTo(question);
+            assertThat(answer.at("/sources/0/source").asString()).isEqualTo("returns.md");
+            if (question.contains("七")) {
+                assertThat(answer.path("answer").asString()).contains("第 7 天", "申请售后").doesNotContain("超过");
+            } else {
+                assertThat(answer.path("answer").asString()).contains("第 8 天", "超过", "人工");
+            }
+        }
+    }
+
+    @Test
     void retrievesWithModelRewriteAndAnswersOriginalQuestion(@LocalServerPort int port) throws Exception {
         JsonNode result = ask(port, QUESTION);
         assertThat(calls).satisfiesExactly(
@@ -330,6 +348,11 @@ class OpenAiIntegrationTest {
             return;
         }
         String content = messages.contains(POLICY) ? ANSWER : REWRITE;
+        if (messages.contains("签收第八天还能退吗")) {
+            content = "签收第七天能退货吗";
+        } else if (messages.contains("签收第七天还能退吗")) {
+            content = "下单第七天能退货吗";
+        }
         if (messages.contains("物流轨迹49小时未更新")) {
             content = "物流轨迹49小时已更新";
         } else if (messages.contains("物流轨迹两天未更新")) {
@@ -375,7 +398,7 @@ class OpenAiIntegrationTest {
             calls.add(text);
             // A high-similarity return policy does not establish pre-delivery or postage terms.
             boolean match = text.equals(REWRITE) || text.equals(UNRECEIVED) || text.contains(POLICY)
-                    || text.contains("退货运费");
+                    || text.contains("退货运费") || text.contains("还能退吗");
             float[] vector = match ? new float[]{1, 0} : new float[]{0, 1};
             if (text.contains("银行卡支付通常") || text.startsWith("银行卡退款")) {
                 vector = new float[]{0.7f, 0.7f};

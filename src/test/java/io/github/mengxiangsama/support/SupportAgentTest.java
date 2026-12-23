@@ -358,6 +358,106 @@ class SupportAgentTest {
     }
 
     @Test
+    void arrivalDayHasToComeFromTheCustomerAndTheDeadlineFromEvidence() {
+        var shorter = new Document("退货规则\n鞋服可以在签收后 5 天内选择申请售后，办理退货退款。");
+        var missing = new Document("退货规则\n鞋服可以在付款后 7 天内申请退货退款。");
+        var result = PolicyEvidence.evaluate("签收第六天还能退吗？", List.of(shorter));
+        assertThat(result.reply()).contains("第 6 天", "超过", "5 天", "人工").doesNotContain("7 天");
+        var onlyDeadline = new Document("退货期限\n鞋服可在签收后 5 天内申请退货。");
+        assertThat(PolicyEvidence.evaluate("签收第五天能退吗？", List.of(onlyDeadline)).reply())
+                .contains("第 5 天", "申请期限内").doesNotContain("申请售后");
+        var noWindow = PolicyEvidence.evaluate("签收第六天还能退吗？", List.of(missing));
+        assertThat(noWindow.status()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        assertThat(noWindow.sources()).isEmpty();
+        var otherDeadline = new Document("退货申请\n退货退款须在签收后 5 天内寄回商品。");
+        assertThat(PolicyEvidence.evaluate("签收第六天能退吗？", List.of(otherDeadline)).sources()).isEmpty();
+        var mailing = new Document("寄件规则\n审核通过后 3 天内寄回商品。");
+        var deadlines = PolicyEvidence.evaluate("申请退货后多久寄回？", List.of(shorter, mailing));
+        assertThat(deadlines.sources()).singleElement().satisfies(source ->
+                assertThat(source.getText()).contains("3 天内寄回").doesNotContain("5 天"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"签收第八天还能退吗？", "收到货已经八天了，还能退吗？", "收货后第8天，能不能退？",
+            "我签收了8天了可以退货吗？", "收到包裹第八天想退货", "鞋子不合脚，签收后已经8天了"})
+    void aCompleteQuestionNeedsNoPreviousTurn(String question) {
+        var answer = agent.ask(question);
+        assertThat(answer.status()).isEqualTo("ANSWERED");
+        assertThat(answer.answer()).contains("第 8 天", "超过", "7 天", "人工").doesNotContain("申请售后", "一定不能退");
+        assertThat(answer.sources()).extracting(SupportAgent.Source::source).containsExactly("returns.md");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"下单八天了还能退吗？", "付款已经八天了鞋子不合脚怎么退？", "第八天还能退吗？",
+            "签收不到8天，还能退货吗？", "收货快八天了能退吗？", "签收第七天还是第八天，能退货吗？",
+            "签收七八天能退吗？", "签收第八天左右还能退吗？"})
+    void asksForAnExactReceiptDayWhenTheStartOrValueIsUnclear(String text) {
+        var answer = agent.ask(text);
+        assertThat(answer.status()).isEqualTo("NEEDS_CLARIFICATION");
+        assertThat(answer.sources()).isEmpty();
+        assertThat(answer.answer()).contains("签收").doesNotContain("已经超过", "寄回", "申请售后");
+    }
+
+    @Test
+    void aNewBareDayDoesNotSupplyAMissingStartDate() {
+        for (String previous : List.of("下单第八天，鞋子不合脚能退吗？", "付款八天能退吗？", "第八天能退吗？")) {
+            var more = agent.ask("那第九天呢？", previous);
+            assertThat(more.status()).isEqualTo("NEEDS_CLARIFICATION");
+            assertThat(more.answer()).contains("签收").doesNotContain("超过");
+            var confirmed = agent.ask("签收第三天", more.standaloneQuestion());
+            assertThat(confirmed.answer()).contains("第 3 天", "申请售后");
+        }
+        var direct = agent.ask("收到货已经八天了", "怎么退款？");
+        assertThat(direct.answer()).contains("第 8 天", "超过", "人工");
+        assertThat(agent.ask("能不能退款").status()).isEqualTo("NEEDS_CLARIFICATION");
+    }
+
+    @Test
+    void aShortCorrectionCanGiveBothOrderAndReceiptDays() {
+        var result = agent.ask("下单八天，签收才两天", "鞋子不合脚怎么退？");
+        assertThat(result.answer()).contains("第 2 天", "申请售后").doesNotContain("超过");
+        var corrected = agent.ask("刚才说错了，是签收第八天", result.standaloneQuestion());
+        assertThat(corrected.answer()).contains("第 8 天", "超过");
+    }
+
+    @Test
+    void policyTermsAndMailingDeadlinesDoNotDescribeTheAgeOfAnApplication() {
+        var terms = agent.ask("签收后7天内能退货吗？");
+        assertThat(terms.answer()).contains("签收后 7 天内").doesNotContain("第 7 天");
+        var noReason = agent.ask("你们有七天无理由退货吗？");
+        assertThat(noReason.status()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        assertThat(noReason.answer()).contains("无理由", "人工");
+        for (var postage : List.of(agent.ask("已经申请退货了，签收第八天再寄回可以吗？"),
+                agent.ask("那第八天呢？", "申请退货后多久要寄回？"))) {
+            assertThat(postage.status()).isEqualTo("INSUFFICIENT_EVIDENCE");
+            assertThat(postage.answer()).contains("寄回", "人工").doesNotContain("超过", "申请售后");
+            assertThat(postage.sources()).isEmpty();
+        }
+    }
+
+    @Test
+    void aDayFollowUpKeepsTheRequestForANoReasonReturn() {
+        String previous = "你们有七天无理由退货吗？";
+        for (String turn : List.of("那第七天呢？", "签收第八天还能退吗？")) {
+            var more = agent.ask(turn, previous);
+            assertThat(more.status()).isEqualTo("INSUFFICIENT_EVIDENCE");
+            assertThat(more.answer()).contains("无理由", "人工").doesNotContain("超过", "申请售后");
+            assertThat(more.rewrittenQuery()).contains("无理由");
+            assertThat(more.sources()).isEmpty();
+            previous = more.standaloneQuestion();
+        }
+        assertThat(ReturnWindow.preservesQuestion(previous, "签收第八天能退货吗？")).isFalse();
+    }
+
+    @Test
+    void whenOrderAndReceiptDaysDifferOnlyReceiptControlsTheWindow() {
+        var result = agent.ask("下单8天，收到货才2天，可以退吗？");
+        assertThat(result.answer()).contains("第 2 天", "7 天", "申请售后").doesNotContain("超过", "第 8 天");
+        var unreceived = agent.ask("发货八天了，还没收到货，能退吗？");
+        assertThat(unreceived.answer()).contains("签收前", "人工").doesNotContain("寄回", "超过");
+    }
+
+    @Test
     void completesOnlyTheRelevantFollowUpAndKeepsTheOriginalWords() {
         var first = agent.ask("鞋子不合脚能退吗");
         var later = agent.ask("那第八天呢", first.standaloneQuestion());

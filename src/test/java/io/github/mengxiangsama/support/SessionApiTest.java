@@ -143,6 +143,43 @@ class SessionApiTest {
     }
 
     @Test
+    void aReceiptClarificationOnlyCompletesTheWaitingReturnQuestionInItsOwnSession() throws Exception {
+        try (var a = customer(); var b = customer()) {
+            var first = ask(a, "第八天还能退吗？");
+            assertThat(first.path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            assertThat(first.path("answer").asString()).contains("签收");
+            var resolved = ask(a, "是签收后");
+            assertThat(resolved.path("question").asString()).isEqualTo("是签收后");
+            assertThat(resolved.path("rewrittenQuery").asString()).contains("签收第八天", "退货");
+            assertThat(resolved.path("answer").asString()).contains("超过", "7 天", "人工");
+            assertThat(ask(b, "是签收后").path("answer").asString()).doesNotContain("超过", "第 8 天");
+            ask(b, "鞋子不合脚怎么退？");
+            assertThat(ask(b, "下单已经八天了").path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            assertThat(ask(b, "我收货才 3 天").path("answer").asString()).contains("第 3 天", "申请售后");
+            ask(a, "第八天还能退吗？");
+            call(a, "session/reset", Map.of(), 200);
+            assertThat(ask(a, "是签收后").path("answer").asString()).doesNotContain("超过", "第 8 天");
+        }
+    }
+
+    @Test
+    void dayFollowUpsCannotTurnAnExchangeIntoAReturn() throws Exception {
+        try (var customer = customer()) {
+            ask(customer, "鞋子不合脚，42码能换成41码吗？");
+            for (String turn : java.util.List.of("那第七天呢？", "那第八天呢？")) {
+                var reply = ask(customer, turn);
+                assertThat(reply.path("rewrittenQuery").asString()).contains("42码", "41码", "换码", turn);
+                assertThat(reply.path("status").asString()).isEqualTo("INSUFFICIENT_EVIDENCE");
+                assertThat(reply.path("answer").asString()).contains("换码", "人工").doesNotContain("申请售后", "超过");
+                assertThat(reply.path("sources").size()).isZero();
+            }
+            var change = ask(customer, "签收第八天还能退吗？");
+            assertThat(change.path("answer").asString()).contains("第 8 天", "超过").doesNotContain("换码");
+            assertThat(change.at("/sources/0/source").asString()).isEqualTo("returns.md");
+        }
+    }
+
+    @Test
     void clientsHaveSeparateHistoriesAndIndependentTickets() throws Exception {
         try (var a = customer(); var b = customer()) {
             ask(a, "鞋子不合脚，怎么退？");

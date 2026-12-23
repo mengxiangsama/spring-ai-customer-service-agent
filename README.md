@@ -22,6 +22,13 @@ java -jar target/spring-ai-customer-service-agent-0.1.0-SNAPSHOT.jar
 | 在顾客端试一下 | 应当看到什么 |
 | --- | --- |
 | 鞋子不合脚，怎么退？ → 那第八天呢？ | 先说明 7 天申请要求，再说明超出列明时间，需核实例外 |
+| 签收第七天还能退吗？ | 引用鞋服退货条款，说明仍在申请期限内，提示商品完好等条件 |
+| 收到货已经八天了，还能退吗？ | 说明超过示例规则列明的申请期限，建议人工核实例外 |
+| 第八天还能退吗？ → 是签收后 | 先确认从哪天算起，补充后沿用八天。若此前说的是下单八天，需要另外提供签收天数 |
+| 下单八天，收货才两天，可以退吗？ | 根据签收第 2 天判断退货申请期限 |
+| 已经申请退货了，签收第八天再寄回可以吗？ | 示例规则未说明寄回时限，建议人工核实 |
+| 你们有七天无理由退货吗？ → 那第七天呢？ | 继续核对无理由退货条件。示例资料只写明鞋服尺码不合适的规则，建议人工核实 |
+| 鞋子不合脚，42 码能换成 41 码吗？ → 那第七天呢？ | 保留换码和两个尺码，提示缺少换码依据 |
 | 怎么退款？ → 已经收到了 | 先询问订单状态，再给出收货后申请退货退款的步骤 |
 | 怎么退款？ → 已发货但未签收 | 保留未签收条件。现有规则缺少签收前退款步骤，提示人工核实，避免引导顾客寄回未收到的商品 |
 | 我还没收到退款 | 解释到账时效和查询进度的入口，不断言该笔退款已完成 |
@@ -84,6 +91,7 @@ flowchart TD
 ```
 
 - [政策问答](src/main/java/io/github/mengxiangsama/support/SupportAgent.java) 使用 `RetrievalAugmentationAdvisor`、`VectorStoreDocumentRetriever` 和 `ContextualQueryAugmenter`。改写用于检索，原问题保留给回答模型。如果改写丢失已识别的未收货条件、运费问题或退货原因，检索会改用补全后的问题。只有通过[事实检查](src/main/java/io/github/mengxiangsama/support/PolicyEvidence.java)的条款才能作为回答依据。签收后的退货条款不能证明签收前的退款流程。
+- [退货期限](src/main/java/io/github/mengxiangsama/support/ReturnWindow.java)使用顾客提供的签收天数和[店铺退货规则](src/main/resources/knowledge/returns.md)列明的申请时限。检索改写改变签收天数或混淆时间起点时，改用原问题或补全后的追问。时间含糊或有冲突时先澄清。仅凭申请期限无法判断寄回时限、换码资格或无理由退货条件。
 - [退货运费](src/main/java/io/github/mengxiangsama/support/ReturnPostage.java) 支持用简短原因接着问运费。补充「商品破损」会沿用运费问题，改问「商品破损怎么办」则切换到破损售后。仅识别有限的中文表达，要求条款明确说明谁承担费用，且已识别的适用条件相符。仅说明先行垫付或发货运费的条款不足以判断退货费用归属。
 - [物流未更新](src/main/java/io/github/mengxiangsama/support/TrackingDelay.java) 只在上一轮明确提到轨迹停滞时补全简短的时长追问。改写改变未更新状态、时长或比较词时，改用补全后的问题检索。核查时限来自[物流规则](src/main/resources/knowledge/shipping.md)中的轨迹条款，付款后的发货时限不能用来判断轨迹异常。时长由顾客提供，系统不会据此断言包裹位置或是否丢件。
 - [退款到账追问](src/main/java/io/github/mengxiangsama/support/RefundTiming.java) 识别部分中文时长表达。检索改写改变了已识别的支付方式、时长、单位或未到账条件时，改用补全后的问题。顾客明确说的是自然日时，客服会追问退款成功后经过了几个工作日。核查建议取自[示例退款规则](src/main/resources/knowledge/refund.md)，不会根据等待天数推断某笔退款已成功或已逾期。

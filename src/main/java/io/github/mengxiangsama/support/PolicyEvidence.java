@@ -15,7 +15,10 @@ record PolicyEvidence(String status, String reply, List<Document> sources, List<
     static final String INSUFFICIENT = "INSUFFICIENT_EVIDENCE";
     private static final String CLARIFY = "NEEDS_CLARIFICATION";
     private static final String ANSWERED = "ANSWERED";
-    private static final Pattern RETURN_WINDOW = Pattern.compile("签收后\\s*(\\d{1,3})\\s*天内");
+    private static final Pattern RETURN_WINDOW = Pattern.compile(
+            "签收后\\s*(\\d{1,3})\\s*天内[^。！？\\r\\n]*?申请(?:售后|退货)");
+    private static final Pattern MAILING_WINDOW = Pattern.compile(
+            "(?:审核通过|批准|同意退货)后\\s*\\d+\\s*天内[^。！？]*?(?:寄回|寄出|寄件)");
     private static final Pattern PAYMENT_TIME = Pattern.compile("(?:即时到账|[0-9]+\\s*(?:个工作日|天|小时))");
     private static final Pattern REFUND_DELAY = Pattern.compile(
             "若超过\\s*\\d+\\s*个工作日仍未到账[，,]请联系人工客服核查。?");
@@ -23,7 +26,8 @@ record PolicyEvidence(String status, String reply, List<Document> sources, List<
             "若物流轨迹超过\\s*(\\d{1,4})\\s*小时未更新[，,]请联系人工客服核查。?");
 
     static PolicyEvidence evaluate(String question, List<Document> candidates) {
-        if (PolicyQuestion.needsDayContext(question) || RefundTiming.shortReply(question)
+        boolean returns = PolicyQuestion.asksReturn(question);
+        if ((ReturnWindow.shortReply(question) && !returns) || RefundTiming.shortReply(question)
                 || TrackingDelay.shortReply(question)) {
             return clarify("请问您说的是签收后的退货期限，还是退款、物流等进度？请补充商品和具体情况。", candidates);
         }
@@ -40,7 +44,14 @@ record PolicyEvidence(String status, String reply, List<Document> sources, List<
             return select(candidates, line -> has(line, "换码", "换尺码", "更换其他尺码"),
                     "现有店铺规则没有说明换码条件，请联系人工客服核实能否更换尺码。");
         }
-        boolean returns = PolicyQuestion.asksReturn(question);
+        if (ReturnWindow.mailingDeadline(question)) {
+            return select(candidates, line -> MAILING_WINDOW.matcher(line).find(),
+                    "店铺资料没有列明退货申请后的寄回时限，请联系人工客服核实。");
+        }
+        if (returns && question.contains("无理由")) {
+            return select(candidates, line -> line.contains("无理由"),
+                    "店铺资料没有明确无理由退货的适用条件，请联系人工客服核实。");
+        }
         if (!returns && RefundTiming.aboutArrival(question)) {
             String duration = RefundTiming.duration(question);
             if (duration.contains("自然日")) {
@@ -65,18 +76,23 @@ record PolicyEvidence(String status, String reply, List<Document> sources, List<
         boolean returnSteps = returns || steps;
         boolean payment = !steps && has(question, "退款", "钱退", "退钱", "到账", "原路退");
         if (returnSteps || payment) {
+            var time = ReturnWindow.read(question);
+            if (returnSteps && time.needsReceipt()) {
+                return clarify("请确认商品是否已签收，并说明从签收起是第几天。下单、付款或发货时间不能代替签收时间。", candidates);
+            }
+            boolean datedReturn = returnSteps && time.origin() == ReturnWindow.Origin.RECEIPT;
             var supported = select(candidates, line ->
                     (returnSteps && has(line, "退货退款", "保持商品", "审核通过后", "定制商品"))
+                    || (datedReturn && line.contains("申请退货") && RETURN_WINDOW.matcher(line).find())
                     || (payment && has(line, "原路退回", "到账", "退款进度")), SupportAgent.HANDOFF);
-            if (returnSteps && !supported.supports(line -> line.contains("退货退款"))) {
+            if (returnSteps && !datedReturn && !supported.supports(line -> line.contains("退货退款"))) {
                 return insufficient(SupportAgent.HANDOFF, candidates);
             }
             if (payment && !supported.coversPayment(question)) {
                 return insufficient(SupportAgent.HANDOFF, candidates);
             }
-            int day = PolicyQuestion.daySinceReceipt(question);
-            if (returnSteps && day > 0) {
-                return checkWindow(day, supported);
+            if (datedReturn) {
+                return checkWindow(PolicyQuestion.parseNumber(time.number()), supported);
             }
             return supported;
         }
@@ -155,13 +171,15 @@ record PolicyEvidence(String status, String reply, List<Document> sources, List<
 
     private static PolicyEvidence checkWindow(int day, PolicyEvidence evidence) {
         for (Document source : evidence.sources) {
-            var match = RETURN_WINDOW.matcher(source.getText());
+            var text = source.getText().split("\\R", 2);
+            var match = RETURN_WINDOW.matcher(text[1]);
             if (match.find()) {
                 int limit = Integer.parseInt(match.group(1));
                 if (day <= limit) {
-                    return evidence;
+                    String answer = "按您提供的签收第 " + day + " 天计算，仍在规则列明的申请期限内。" + text[1];
+                    return new PolicyEvidence(ANSWERED, answer, List.of(source), evidence.candidates);
                 }
-                String answer = "签收第 " + day + " 天已经超过规则列明的签收后 " + limit
+                String answer = "按「" + text[0] + "」，签收第 " + day + " 天已经超过规则列明的签收后 " + limit
                         + " 天内申请退货的范围。是否有例外，请联系人工客服核实。";
                 return new PolicyEvidence(ANSWERED, answer, List.of(source), evidence.candidates);
             }

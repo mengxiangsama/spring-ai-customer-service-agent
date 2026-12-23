@@ -178,6 +178,46 @@
     "forbidden": ["超过", "不合脚", "7 天"]
   },
   {
+    "question": "收到货已经八天了，还能退吗？",
+    "status": "ANSWERED",
+    "evidence": {"returns.md": "签收后 7 天内"},
+    "required": ["第 8 天", "超过", "例外", "人工客服"],
+    "forbidden": ["请补充", "一定不能退", "已为您退货"]
+  },
+  {
+    "question": "签收第七天还能退吗？",
+    "status": "ANSWERED",
+    "evidence": {"returns.md": "签收后 7 天内"},
+    "required": ["第 7 天", "申请售后", "保持商品完好"],
+    "forbidden": ["已经超过", "保证", "已为您退货"]
+  },
+  {
+    "previous": "鞋子不合脚怎么退？",
+    "question": "下单已经八天了",
+    "status": "NEEDS_CLARIFICATION",
+    "evidence": {},
+    "required": ["签收", "第几天"],
+    "forbidden": ["超过", "第 8 天", "申请售后"]
+  },
+  {
+    "previous": "你们有七天无理由退货吗？",
+    "question": "那第七天呢？",
+    "searchTerms": ["无理由", "第七天"],
+    "status": "INSUFFICIENT_EVIDENCE",
+    "evidence": {},
+    "required": ["无理由", "人工客服"],
+    "forbidden": ["申请售后", "申请期限内", "寄回"]
+  },
+  {
+    "previous": "鞋子不合脚，42码能换成41码吗？",
+    "question": "那第七天呢？",
+    "searchTerms": ["42码", "41码", "换码", "第七天"],
+    "status": "INSUFFICIENT_EVIDENCE",
+    "evidence": {},
+    "required": ["换码", "人工客服"],
+    "forbidden": ["申请售后", "签收后 7 天", "寄回"]
+  },
+  {
     "previous": "鞋子不合脚能退吗？",
     "question": "那第八天呢？",
     "searchTerms": ["鞋子", "签收第八天", "退货"],

@@ -32,8 +32,9 @@ final class PolicyQuestion {
         if (ReturnPostage.mentionsFee(previous) || ReturnPostage.mentionsFee(question)) {
             return ReturnPostage.complete(question, previous);
         }
-        if (RefundTiming.aboutArrival(previous) && RefundTiming.shortReply(question)) {
-            return RefundTiming.complete(question, previous);
+        String refund = RefundTiming.complete(question, previous);
+        if (!refund.equals(question) || RefundTiming.aboutArrival(previous) && RefundTiming.shortReply(question)) {
+            return refund;
         }
         if (TrackingDelay.stalled(previous)) {
             return TrackingDelay.complete(question);

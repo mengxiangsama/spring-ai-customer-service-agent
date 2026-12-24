@@ -25,6 +25,28 @@ class SessionApiTest {
     private final JsonMapper json = JsonMapper.builder().build();
 
     @Test
+    void paymentMethodFollowsRefundTimingOnlyInTheSameConversation() throws Exception {
+        try (var a = customer(); var b = customer()) {
+            ask(a, "怎么退款？");
+            ask(a, "已经收到了");
+            ask(a, "那多久到账？");
+            var bank = ask(a, "我是银行卡支付的");
+            assertThat(bank.path("question").asString()).isEqualTo("我是银行卡支付的");
+            assertThat(bank.path("rewrittenQuery").asString()).contains("退款", "银行卡", "到账");
+            assertThat(bank.path("answer").asString()).contains("1 至 3 个工作日").doesNotContain("余额");
+            assertThat(bank.at("/sources/0/source").asString()).isEqualTo("refund.md");
+            assertThat(ask(b, "那银行卡呢？").path("sources").size()).isZero();
+            assertThat(ask(a, "那微信支付呢？").path("sources").size()).isZero();
+            assertThat(ask(a, "那余额呢？").path("answer").asString()).contains("即时到账").doesNotContain("银行卡");
+            ask(a, "物流三天没更新");
+            assertThat(ask(a, "那银行卡呢？").path("sources").size()).isZero();
+            ask(a, "退款多久到账？");
+            call(a, "session/reset", Map.of(), 200);
+            assertThat(ask(a, "那余额呢？").path("sources").size()).isZero();
+        }
+    }
+
+    @Test
     void aSingleRecommendationCarriesTheProductButNotAnAssumptionOfStock() throws Exception {
         try (var customer = customer()) {
             var card = ask(customer, "推荐一双适合慢跑的鞋");

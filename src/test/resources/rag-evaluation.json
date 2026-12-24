@@ -14,6 +14,40 @@
     "forbidden": ["已经到账", "您的订单已退款", "银行卡即时到账", "提现"]
   },
   {
+    "previous": "退款多久到账？",
+    "question": "我是银行卡支付的",
+    "searchTerms": ["银行卡", "退款", "到账"],
+    "status": "ANSWERED",
+    "evidence": {"refund.md": "银行卡支付通常需要 1 至 3 个工作日"},
+    "required": ["银行卡", "1 至 3 个工作日", "退款进度"],
+    "forbidden": ["余额", "即时到账", "您的退款已到账"]
+  },
+  {
+    "previous": "银行卡退款多久到账？",
+    "question": "那余额呢？",
+    "searchTerms": ["余额", "退款", "到账"],
+    "status": "ANSWERED",
+    "evidence": {"refund.md": "余额支付通常即时到账"},
+    "required": ["余额支付通常即时到账", "原路退回"],
+    "forbidden": ["银行卡", "1 至 3", "已经到账"]
+  },
+  {
+    "previous": "银行卡退款多久到账？",
+    "question": "那微信支付呢？",
+    "searchTerms": ["微信支付", "退款", "到账"],
+    "status": "INSUFFICIENT_EVIDENCE",
+    "evidence": {},
+    "required": ["支付方式", "人工"],
+    "forbidden": ["银行卡", "即时到账", "工作日"]
+  },
+  {
+    "question": "支付宝退款要几天？",
+    "status": "INSUFFICIENT_EVIDENCE",
+    "evidence": {},
+    "required": ["支付方式", "人工"],
+    "forbidden": ["余额", "银行卡", "1 至 3"]
+  },
+  {
     "question": "退货退款多久能到账？",
     "status": "ANSWERED",
     "evidence": {"refund.md": "银行卡支付通常需要 1 至 3 个工作日"},

@@ -292,6 +292,31 @@ class OpenAiIntegrationTest {
     }
 
     @Test
+    void aBankQuestionOnlySendsTheBankEstimateToGeneration(@LocalServerPort int port) throws Exception {
+        String question = "银行卡退款多久到账？";
+        var result = ask(port, question);
+        assertThat(calls).satisfiesExactly(
+                rewrite -> assertThat(rewrite).contains(question),
+                embedding -> assertThat(embedding).isEqualTo(question),
+                generation -> assertThat(generation).contains("银行卡支付通常需要", question)
+                        .doesNotContain("余额支付", "即时到账"));
+        assertThat(result.at("/sources/0/excerpt").asString()).contains("银行卡").doesNotContain("余额");
+        assertThat(result.path("answer").asString()).contains("1 至 3 个工作日");
+    }
+
+    @Test
+    void anUnsupportedRefundChannelCannotBeChangedBeforeRetrieval(@LocalServerPort int port) throws Exception {
+        String question = "微信支付退款多久到账？";
+        var result = ask(port, question);
+        assertThat(calls).satisfiesExactly(
+                rewrite -> assertThat(rewrite).contains(question),
+                embedding -> assertThat(embedding).isEqualTo(question));
+        assertThat(result.path("status").asString()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        assertThat(result.path("sources").size()).isZero();
+        assertThat(result.path("answer").asString()).contains("人工").doesNotContain("银行卡", "即时到账");
+    }
+
+    @Test
     void rewritingCannotTurnCalendarDaysIntoBusinessDays(@LocalServerPort int port) throws Exception {
         String question = "银行卡退款已经4天还没到账";
         var result = ask(port, question);
@@ -364,7 +389,13 @@ class OpenAiIntegrationTest {
         } else if (messages.contains("物流轨迹一天未更新")) {
             content = "快递一天没更新怎么办";
         }
-        if (messages.contains("银行卡退款已经4天还没到账")) {
+        if (messages.contains("银行卡支付通常需要")) {
+            content = "银行卡支付通常需要 1 至 3 个工作日。";
+        } else if (messages.contains("银行卡退款多久到账")) {
+            content = "余额退款多久到账";
+        } else if (messages.contains("微信支付退款多久到账")) {
+            content = "退款多久到账";
+        } else if (messages.contains("银行卡退款已经4天还没到账")) {
             content = "银行卡退款已经4个工作日还没到账";
         } else if (messages.contains("银行卡退款4个工作日还没到账")) {
             content = "银行卡退款4个工作日已经到账";
@@ -400,7 +431,7 @@ class OpenAiIntegrationTest {
             boolean match = text.equals(REWRITE) || text.equals(UNRECEIVED) || text.contains(POLICY)
                     || text.contains("退货运费") || text.contains("还能退吗");
             float[] vector = match ? new float[]{1, 0} : new float[]{0, 1};
-            if (text.contains("银行卡支付通常") || text.startsWith("银行卡退款")) {
+            if (text.contains("银行卡支付通常") || text.startsWith("银行卡退款") || text.contains("退款多久到账")) {
                 vector = new float[]{0.7f, 0.7f};
             }
             if (text.contains("物流轨迹") || text.contains("快递一天没更新")) {

@@ -20,6 +20,8 @@ record PolicyEvidence(String status, String reply, List<Document> sources, List<
     private static final Pattern MAILING_WINDOW = Pattern.compile(
             "(?:审核通过|批准|同意退货)后\\s*\\d+\\s*天内[^。！？]*?(?:寄回|寄出|寄件)");
     private static final Pattern PAYMENT_TIME = Pattern.compile("(?:即时到账|[0-9]+\\s*(?:个工作日|天|小时))");
+    private static final Pattern CHANNEL_ESTIMATE = Pattern.compile(
+            "通常(?:即时到账|需要\\s*\\d+(?:\\s*至\\s*\\d+)?\\s*(?:个工作日|天|小时))");
     private static final Pattern REFUND_DELAY = Pattern.compile(
             "若超过\\s*\\d+\\s*个工作日仍未到账[，,]请联系人工客服核查。?");
     private static final Pattern TRACKING_RULE = Pattern.compile(
@@ -52,7 +54,9 @@ record PolicyEvidence(String status, String reply, List<Document> sources, List<
             return select(candidates, line -> line.contains("无理由"),
                     "店铺资料没有明确无理由退货的适用条件，请联系人工客服核实。");
         }
-        if (!returns && RefundTiming.aboutArrival(question)) {
+        boolean arrival = RefundTiming.aboutArrival(question);
+        List<String> channels = arrival ? RefundTiming.channels(question) : List.of();
+        if (!returns && arrival) {
             String duration = RefundTiming.duration(question);
             if (duration.contains("自然日")) {
                 return clarify("自然日不能直接按工作日计算。请确认退款是否成功，成功后过了几个工作日？", candidates);
@@ -61,10 +65,10 @@ record PolicyEvidence(String status, String reply, List<Document> sources, List<
                 return clarify("请确认退款是否已成功。您说的天数是自然日，还是退款成功后经过的工作日？", candidates);
             }
             if (!duration.isEmpty()) {
-                return refundDelay(candidates);
+                return refundDelay(candidates, channels);
             }
         }
-        boolean steps = PolicyQuestion.asksRefundSteps(question);
+        boolean steps = !arrival && PolicyQuestion.asksRefundSteps(question);
         var delivery = PolicyQuestion.delivery(question);
         if ((returns || steps) && delivery == PolicyQuestion.Delivery.BEFORE_RECEIPT) {
             return insufficient("现有店铺规则没有说明签收前的退款办理流程，请联系人工客服核实。", candidates);
@@ -84,7 +88,10 @@ record PolicyEvidence(String status, String reply, List<Document> sources, List<
             var supported = select(candidates, line ->
                     (returnSteps && has(line, "退货退款", "保持商品", "审核通过后", "定制商品"))
                     || (datedReturn && line.contains("申请退货") && RETURN_WINDOW.matcher(line).find())
-                    || (payment && has(line, "原路退回", "到账", "退款进度")), SupportAgent.HANDOFF);
+                    || (payment && relevantPayment(line, channels)), SupportAgent.HANDOFF);
+            if (!supported.coversChannels(channels)) {
+                return missingChannel(candidates);
+            }
             if (returnSteps && !datedReturn && !supported.supports(line -> line.contains("退货退款"))) {
                 return insufficient(SupportAgent.HANDOFF, candidates);
             }
@@ -142,13 +149,37 @@ record PolicyEvidence(String status, String reply, List<Document> sources, List<
         return insufficient("现有规则没有说明物流轨迹长时间未更新时如何处理，请联系人工客服核实。", candidates);
     }
 
-    private static PolicyEvidence refundDelay(List<Document> candidates) {
+    private static boolean relevantPayment(String line, List<String> requested) {
+        var methods = RefundTiming.channels(line);
+        if (methods.isEmpty()) {
+            return has(line, "原路退回", "到账", "退款进度");
+        }
+        return (requested.isEmpty() || requested.containsAll(methods))
+                && (has(line, "原路退回", "到账", "退款进度") || CHANNEL_ESTIMATE.matcher(line).find());
+    }
+
+    // A reminder to contact support after several days is not a payment estimate.
+    private boolean coversChannels(List<String> requested) {
+        return requested.stream().allMatch(method -> supports(body -> Arrays.stream(body.split("。"))
+                .anyMatch(line -> RefundTiming.channels(line).equals(List.of(method))
+                        && CHANNEL_ESTIMATE.matcher(line).find())));
+    }
+
+    private static PolicyEvidence missingChannel(List<Document> candidates) {
+        return insufficient("现有资料未列明您所问支付方式的退款到账时限，请联系人工客服核实。", candidates);
+    }
+
+    private static PolicyEvidence refundDelay(List<Document> candidates, List<String> channels) {
         // Give the conditional guidance verbatim. A duration alone cannot prove a refund succeeded.
-        var evidence = select(candidates, line -> line.contains("查看退款进度") || REFUND_DELAY.matcher(line).matches()
-                || (line.contains("银行卡支付") && line.contains("工作日")), SupportAgent.HANDOFF);
+        var evidence = select(candidates, line -> relevantPayment(line, channels)
+                && !line.contains("原路退回"), SupportAgent.HANDOFF);
+        if (!evidence.coversChannels(channels)) {
+            return missingChannel(candidates);
+        }
         for (var source : evidence.sources()) {
             String body = source.getText().split("\\R", 2)[1];
-            if (body.contains("退款进度") && REFUND_DELAY.matcher(body).find()) {
+            if (body.contains("退款进度") && REFUND_DELAY.matcher(body).find()
+                    && RefundTiming.channels(body).containsAll(channels)) {
                 return new PolicyEvidence(ANSWERED, body, List.of(source), candidates);
             }
         }

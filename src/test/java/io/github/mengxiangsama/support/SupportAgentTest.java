@@ -244,6 +244,67 @@ class SupportAgentTest {
     }
 
     @Test
+    void onlyTheRequestedChannelCanSupportAnArrivalEstimate() {
+        var bank = new Document("退款规则\n银行卡支付通常需要 2 个工作日。");
+        var balance = new Document("退款规则\n余额支付通常即时到账。");
+        var unmatched = new Document("退款规则\n微信支付不支持即时到账。微信支付通常需要审核，若超过 3 个工作日仍未到账，请联系人工客服核查。");
+        for (String question : List.of("微信支付退款多久到账？", "银行卡和微信退款多久到账？", "支付宝余额退款多久到账？")) {
+            var result = PolicyEvidence.evaluate(question, List.of(bank, balance, unmatched));
+            assertThat(result.status()).isEqualTo("INSUFFICIENT_EVIDENCE");
+            assertThat(result.sources()).isEmpty();
+        }
+        var rule = new Document("退款规则\n微信支付通常需要 2 个工作日。");
+        var result = PolicyEvidence.evaluate("微信支付退款多久到账？", List.of(bank, balance, rule));
+        assertThat(result.status()).isEqualTo("ANSWERED");
+        assertThat(result.sources()).singleElement().satisfies(s -> assertThat(s.getText()).contains("微信支付通常需要 2 个工作日"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"微信支付", "支付宝", "花呗", "微信余额", "支付宝余额", "信用卡"})
+    void unsupportedChannelsNeverBorrowTheBankOrBalanceEstimate(String channel) {
+        var result = agent.ask(channel + "退款多久到账？");
+        for (var reply : List.of(result, agent.ask("已经四个工作日了", result.standaloneQuestion()))) {
+            assertThat(reply.status()).isEqualTo("INSUFFICIENT_EVIDENCE");
+            assertThat(reply.rewrittenQuery()).contains(channel, "退款");
+            assertThat(reply.sources()).isEmpty();
+            assertThat(reply.answer()).contains("人工").doesNotContain("1 至 3", "即时到账");
+        }
+    }
+
+    @Test
+    void channelRepliesRetainMissingPaymentAndElapsedTimeUntilTheChannelChanges() {
+        var missing = agent.ask("银行卡付的", "我还没收到退款，已经四天了");
+        assertThat(missing.rewrittenQuery()).contains("银行卡", "还未到账", "四天");
+        assertThat(missing.status()).isEqualTo("NEEDS_CLARIFICATION");
+        var workdays = agent.ask("是工作日", missing.standaloneQuestion());
+        assertThat(workdays.rewrittenQuery()).contains("银行卡", "四个工作日", "还未到账");
+        assertThat(workdays.answer()).contains("退款进度", "人工").doesNotContain("余额");
+        var changed = agent.ask("那余额呢？", workdays.standaloneQuestion());
+        assertThat(changed.rewrittenQuery()).contains("余额", "退款").doesNotContain("四个工作日", "银行卡", "还未到账");
+        assertThat(changed.answer()).contains("余额支付通常即时到账").doesNotContain("银行卡");
+        assertThat(changed.sources()).singleElement().satisfies(s -> assertThat(s.excerpt()).doesNotContain("银行卡"));
+    }
+
+    @Test
+    void aGeneralRefundWaitCanBeNarrowedToOneMethod() {
+        var result = agent.ask("微信支付的", "退款需要多久？");
+        assertThat(result.status()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        assertThat(result.rewrittenQuery()).contains("微信支付", "退款", "到账");
+        assertThat(result.sources()).isEmpty();
+        assertThat(agent.ask("那银行卡呢？", "退款审核需要多久？").standaloneQuestion()).isEqualTo("那银行卡呢？");
+    }
+
+    @Test
+    void onlyArrivalQuestionsAllowAChannelOnlyReply() {
+        for (var previous : List.of("怎么退款？", "怎么退货，退款多久到账？", "物流没更新", "鞋子不合脚怎么退？")) {
+            assertThat(agent.ask("那银行卡呢？", previous).standaloneQuestion()).isEqualTo("那银行卡呢？");
+        }
+        var both = agent.ask("银行卡和余额退款多久到账？");
+        assertThat(both.answer()).contains("余额支付通常即时到账", "银行卡支付通常需要");
+        assertThat(agent.ask("银行卡怎么开票？", "退款多久到账？").standaloneQuestion()).isEqualTo("银行卡怎么开票？");
+    }
+
+    @Test
     void workdayFollowUpsRequireMoreThanAProcessingEstimate() {
         var estimate = new Document("退款时效\n银行卡支付通常需要 1 至 3 个工作日。");
         var result = PolicyEvidence.evaluate("银行卡退款到账，已经4个工作日还没到账", List.of(estimate));

@@ -25,6 +25,26 @@ class SessionApiTest {
     private final JsonMapper json = JsonMapper.builder().build();
 
     @Test
+    void reviewWaitIsScopedToTheCurrentRefundConversation() throws Exception {
+        try (var a = customer(); var b = customer()) {
+            ask(a, "退款多久到账？");
+            ask(b, "银行卡退款成功后多久能到账？");
+            var review = ask(a, "还在审核中");
+            assertThat(review.path("rewrittenQuery").asString()).contains("退款", "审核中");
+            var wait = ask(a, "四个工作日了");
+            assertThat(wait.path("answer").asString()).contains("审核", "人工").doesNotContain("若超过");
+            assertThat(wait.path("sources").size()).isZero();
+            assertThat(ask(b, "四个工作日了").path("answer").asString()).contains("退款进度", "若超过");
+            call(a, "session/reset", Map.of(), 200);
+            assertThat(ask(a, "四个工作日了").path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            ask(a, "DEMO-1002 退款进度");
+            var policy = ask(a, "审核要多久？");
+            assertThat(policy.path("rewrittenQuery").asString()).contains("退款", "审核").doesNotContain("DEMO", "1002");
+            assertThat(policy.path("answer").asString()).contains("审核", "人工").doesNotContain("1 至 3");
+        }
+    }
+
+    @Test
     void paymentMethodFollowsRefundTimingOnlyInTheSameConversation() throws Exception {
         try (var a = customer(); var b = customer()) {
             ask(a, "怎么退款？");

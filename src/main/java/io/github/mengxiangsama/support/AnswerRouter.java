@@ -92,7 +92,9 @@ class AnswerRouter {
             return new Result(new Reply(agent.info().mode(), question, data.status(), "",
                     data.answer(), data.sources(), data.products()), new Context("", data.order(), "", data.product()));
         }
-        var policy = agent.ask(text, previous.order() == null ? previous.policy() : "");
+        // Only the lookup topic may cross into policy retrieval, never the order ID or tool response.
+        String prior = order == null ? previous.policy() : order.refundQuery() ? "退款进度" : "";
+        var policy = agent.ask(text, prior);
         return new Result(new Reply(policy.mode(), question, policy.status(), Privacy.mask(policy.rewrittenQuery()),
                 Privacy.mask(policy.answer()), policy.sources(), List.of()),
                 new Context(Privacy.mask(policy.standaloneQuestion()), null));

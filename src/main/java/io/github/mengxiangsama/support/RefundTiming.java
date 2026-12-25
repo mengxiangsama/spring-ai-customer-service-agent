@@ -60,6 +60,10 @@ final class RefundTiming {
     }
 
     static String complete(String question, String previous) {
+        var review = RefundReview.complete(question, previous);
+        if (!review.equals(question) || RefundReview.read(previous) != RefundReview.NONE) {
+            return review;
+        }
         String reply = compact(question);
         if (ARRIVAL_REPLY.matcher(reply).matches() && (PolicyQuestion.asksRefundSteps(previous)
                 || aboutArrival(previous) || PolicyQuestion.asksReturn(previous))) {
@@ -82,15 +86,17 @@ final class RefundTiming {
         if (!shortReply(question)) {
             return question;
         }
-        var unit = UNIT_ONLY.matcher(reply);
-        if (unit.matches()) {
-            var elapsed = DURATION.matcher(compact(previous));
-            if (!elapsed.find()) {
-                return question;
-            }
-            reply = elapsed.group(1) + "个" + unit.group(1);
+        String resolved = resolveUnit(reply, previous);
+        if (UNIT_ONLY.matcher(resolved).matches()) {
+            return question;
         }
-        return String.join("和", prior) + topic + "，" + reply;
+        return String.join("和", prior) + topic + "，" + resolved;
+    }
+
+    static String resolveUnit(String reply, String previous) {
+        var unit = UNIT_ONLY.matcher(reply);
+        var elapsed = DURATION.matcher(compact(previous));
+        return unit.matches() && elapsed.find() ? elapsed.group(1) + "个" + unit.group(1) : reply;
     }
 
     static String duration(String text) {
@@ -99,6 +105,9 @@ final class RefundTiming {
     }
 
     static boolean preservesQuestion(String original, String rewrite) {
+        if (!RefundReview.preserves(original, rewrite)) {
+            return false;
+        }
         if (!aboutArrival(original)) {
             return true;
         }

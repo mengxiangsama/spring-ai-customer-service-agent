@@ -244,6 +244,66 @@ class SupportAgentTest {
     }
 
     @Test
+    void aPendingReviewStaysPendingAcrossDurationAndUnitCorrections() {
+        var pending = agent.ask("退款还没有审核通过，多久到账？");
+        assertThat(pending.answer()).contains("审核需要多久").doesNotContain("仅凭审核通过");
+        var days = agent.ask("四天了", pending.standaloneQuestion());
+        var clarified = agent.ask("是工作日", days.standaloneQuestion());
+        assertThat(clarified.rewrittenQuery()).contains("退款审核", "四个工作日");
+        assertThat(clarified.answer()).contains("人工").doesNotContain("若超过");
+        var approval = agent.ask("那审核通过后呢？", clarified.standaloneQuestion());
+        assertThat(approval.rewrittenQuery()).contains("退款", "审核通过").doesNotContain("四个工作日");
+        assertThat(approval.answer()).contains("无法确认", "人工");
+    }
+
+    @Test
+    void reviewDetectionDoesNotJoinIndependentSearchTerms() {
+        assertThat(RefundReview.read("退货申请 退款规则 签收第八天怎么申请退款？")).isEqualTo(RefundReview.NONE);
+        assertThat(RefundTiming.preservesQuestion("银行卡退款成功后多久到账？", "银行卡退款多久到账？")).isFalse();
+        assertThat(RefundTiming.preservesQuestion("银行卡退款多久到账？", "银行卡退款成功后多久到账？")).isFalse();
+    }
+
+    @Test
+    void onlyReviewSpecificEvidenceCanEstablishReviewTime() {
+        var payment = new Document("退款审核时限\n银行卡支付通常需要 1 至 3 个工作日。");
+        var mailing = new Document("寄回时限\n审核通过后 3 天内寄回商品。");
+        var review = new Document("审核时限\n退款申请通常在 2 个工作日内完成审核。");
+        var answer = PolicyEvidence.evaluate("退款审核需要多久？", List.of(payment, mailing, review));
+        assertThat(answer.status()).isEqualTo("ANSWERED");
+        assertThat(answer.sources()).singleElement().satisfies(s ->
+                assertThat(s.getText()).contains("2 个工作日内完成审核").doesNotContain("银行卡", "寄回"));
+        assertThat(PolicyEvidence.evaluate("退款还在审核中，多久能到账？", List.of(payment, review))
+                .sources()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"退款审核需要多久？", "退款申请多久能通过？", "银行卡退款还在审核中，多久能到账？",
+            "申请退款已经四个工作日了还没到账", "提交退款申请后多久能到账？", "退款申请审核中",
+            "退款审核通过就代表到账了吗？", "退款还没成功，四个工作日了没到账",
+            "退款审核被拒了怎么办？", "退货退款要审核几天？", "退款申请成功了，多久到账？"})
+    void aRefundApplicationCannotStartThePaymentClock(String question) {
+        var reply = agent.ask(question);
+        assertThat(reply.status()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        assertThat(reply.answer()).contains("人工").doesNotContain("即时到账", "1 至 3", "若超过", "已为您");
+        assertThat(reply.sources()).isEmpty();
+    }
+
+    @Test
+    void aNewStageDropsElapsedTimeButKeepsThePaymentMethod() {
+        var review = agent.ask("审核要多久？", "银行卡退款多久到账？");
+        assertThat(review.rewrittenQuery()).contains("银行卡", "退款", "审核");
+        var wait = agent.ask("已经四个工作日了", review.standaloneQuestion());
+        assertThat(wait.rewrittenQuery()).contains("审核", "四个工作日");
+        assertThat(wait.sources()).isEmpty();
+        var success = agent.ask("那退款成功后呢？", wait.standaloneQuestion());
+        assertThat(success.rewrittenQuery()).contains("银行卡", "退款成功", "到账").doesNotContain("四个", "审核");
+        assertThat(success.answer()).contains("1 至 3 个工作日").doesNotContain("余额");
+        assertThat(success.sources()).extracting(SupportAgent.Source::source).containsExactly("refund.md");
+        assertThat(agent.ask("物流三天没更新", wait.standaloneQuestion()).sources())
+                .extracting(SupportAgent.Source::source).containsExactly("shipping.md");
+    }
+
+    @Test
     void onlyTheRequestedChannelCanSupportAnArrivalEstimate() {
         var bank = new Document("退款规则\n银行卡支付通常需要 2 个工作日。");
         var balance = new Document("退款规则\n余额支付通常即时到账。");

@@ -15,7 +15,7 @@ import org.springframework.stereotype.Service;
 
 @Service
 class CommerceService {
-    record VerifiedOrder(String id, CommerceTools.Shipping shipping) {}
+    record VerifiedOrder(String id, CommerceTools.Shipping shipping, boolean refundQuery) {}
     record Result(String status, String answer, List<Card> products, List<SupportAgent.Source> sources,
                   VerifiedOrder order, ProductQuery product) {
         Result(String status, String answer, List<Card> products, List<SupportAgent.Source> sources) {
@@ -100,7 +100,7 @@ class CommerceService {
             return plain(UNKNOWN, result.message());
         }
         return new Result(ANSWERED, result.message(), List.of(), List.of(),
-                new VerifiedOrder(ids.getFirst(), result.shipping()), null);
+                new VerifiedOrder(ids.getFirst(), result.shipping(), field.equals("refund")), null);
     }
 
     private Result recommend(String question, String shop, Integer size) {

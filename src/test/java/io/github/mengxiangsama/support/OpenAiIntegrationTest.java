@@ -292,6 +292,18 @@ class OpenAiIntegrationTest {
     }
 
     @Test
+    void aRewriteCannotReplaceRefundReviewWithPaymentSuccess(@LocalServerPort int port) throws Exception {
+        String question = "银行卡退款还在审核中，多久能到账？";
+        var result = ask(port, question);
+        assertThat(calls).satisfiesExactly(
+                rewrite -> assertThat(rewrite).contains(question),
+                embedding -> assertThat(embedding).isEqualTo(question));
+        assertThat(result.path("status").asString()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        assertThat(result.path("answer").asString()).contains("审核", "人工").doesNotContain("1 至 3");
+        assertThat(result.path("sources").size()).isZero();
+    }
+
+    @Test
     void aBankQuestionOnlySendsTheBankEstimateToGeneration(@LocalServerPort int port) throws Exception {
         String question = "银行卡退款多久到账？";
         var result = ask(port, question);
@@ -389,7 +401,9 @@ class OpenAiIntegrationTest {
         } else if (messages.contains("物流轨迹一天未更新")) {
             content = "快递一天没更新怎么办";
         }
-        if (messages.contains("银行卡支付通常需要")) {
+        if (messages.contains("银行卡退款还在审核中")) {
+            content = "银行卡退款成功后多久能到账？";
+        } else if (messages.contains("银行卡支付通常需要")) {
             content = "银行卡支付通常需要 1 至 3 个工作日。";
         } else if (messages.contains("银行卡退款多久到账")) {
             content = "余额退款多久到账";

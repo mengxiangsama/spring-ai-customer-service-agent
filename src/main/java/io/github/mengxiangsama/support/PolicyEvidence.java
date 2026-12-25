@@ -54,6 +54,10 @@ record PolicyEvidence(String status, String reply, List<Document> sources, List<
             return select(candidates, line -> line.contains("无理由"),
                     "店铺资料没有明确无理由退货的适用条件，请联系人工客服核实。");
         }
+        var stage = RefundReview.read(question);
+        if (stage != RefundReview.NONE) {
+            return reviewEvidence(stage, question, candidates);
+        }
         boolean arrival = RefundTiming.aboutArrival(question);
         List<String> channels = arrival ? RefundTiming.channels(question) : List.of();
         if (!returns && arrival) {
@@ -147,6 +151,26 @@ record PolicyEvidence(String status, String reply, List<Document> sources, List<
             return new PolicyEvidence(ANSWERED, answer, List.of(source), candidates);
         }
         return insufficient("现有规则没有说明物流轨迹长时间未更新时如何处理，请联系人工客服核实。", candidates);
+    }
+
+    private static final Pattern REVIEW_WINDOW = Pattern.compile(
+            "退款申请(?:通常)?在\\s*\\d+\\s*个工作日内完成审核。?");
+
+    private static PolicyEvidence reviewEvidence(RefundReview stage, String question, List<Document> candidates) {
+        String guidance = switch (stage) {
+            case REVIEW -> "现有资料没有说明退款审核需要多久。";
+            case APPROVED -> "仅凭审核通过无法确认退款是否成功或款项何时到账。";
+            case REJECTED -> "现有资料没有说明退款审核未通过后的处理方式。";
+            case APPLICATION -> "现有资料没有说明从提交退款申请到款项到账需要多久。";
+            case UNCONFIRMED -> "退款尚未确认成功，无法按到账时限判断进度。";
+            case NONE -> throw new IllegalArgumentException("Expected a refund review question");
+        };
+        String fallback = guidance + "请联系人工客服核实。";
+        if (stage == RefundReview.REVIEW && has(question, "多久", "几天", "多长时间")
+                && !has(question, "到账", "收到钱", "成功")) {
+            return select(candidates, line -> REVIEW_WINDOW.matcher(line).matches(), fallback);
+        }
+        return insufficient(fallback, candidates);
     }
 
     private static boolean relevantPayment(String line, List<String> requested) {

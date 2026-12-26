@@ -160,7 +160,8 @@ record PolicyEvidence(String status, String reply, List<Document> sources, List<
         String guidance = switch (stage) {
             case REVIEW -> "现有资料没有说明退款审核需要多久。";
             case APPROVED -> "仅凭审核通过无法确认退款是否成功或款项何时到账。";
-            case REJECTED -> "现有资料没有说明退款审核未通过后的处理方式。";
+            case REJECTED -> "现有资料无法确认退款被拒的具体原因，也没有说明如何申诉或重新申请。";
+            case APPEAL -> "现有资料没有说明如何申诉、复核或重新申请退款。";
             case APPLICATION -> "现有资料没有说明从提交退款申请到款项到账需要多久。";
             case UNCONFIRMED -> "退款尚未确认成功，无法按到账时限判断进度。";
             case NONE -> throw new IllegalArgumentException("Expected a refund review question");

@@ -17,8 +17,11 @@ enum HandoffIntent {
             "(?:要|需要|会)?(?:收费|怎么收费|多少钱|等多久|等多长时间|排队(?:多久)?|多久能接入|多久)(?:吗|呢)?$");
 
     // Some customers omit the comma between a problem and a direct request.
+    private static final String DENIAL = "(?:被拒绝?|被?驳回|审核未通过|审核没通过|审核失败)";
+    private static final String REFUND_DENIAL = "(?:我的|这笔|这单)?(?:退货)?退款(?:申请|审核)?" + DENIAL + "了?";
+    private static final Pattern CONDITIONAL = Pattern.compile("(?:如果|假如|要是|万一)" + REFUND_DENIAL + "(?:的话)?");
     private static final Pattern ISSUE = Pattern.compile(
-            "^(?:我?不要机器人|(?:我的|这单|这笔)?(?:退款|订单|快递|物流|包裹|鞋子|商品)"
+            "^(?:我?不要机器人|" + REFUND_DENIAL + "|(?:我的|这单|这笔)?(?:退款|订单|快递|物流|包裹|鞋子|商品)"
             + "(?:一直|还是|还)?(?:没到账|未到账|没收到|没更新|没发货|破损了?|不合脚(?:怎么退)?))"
             + "(?=请|麻烦|帮我|我要|我想|给我)");
     private static final Pattern REQUEST = Pattern.compile(
@@ -33,12 +36,16 @@ enum HandoffIntent {
     // Require a transfer verb and limit the task so questions about staff or wait times stay with the bot.
     private static final String ORDER = "(?:订单号?)?(?:(?i:DEMO-\\d{4})|\\[订单号\\])?的?";
     private static final String ISSUE_DETAIL = "(?:为什么)?(?:还|一直)?(?:没|未)(?:到账|更新|发货|收到)(?:的原因)?";
+    private static final Pattern APPEAL_TASK = Pattern.compile(
+            "(?:帮我|给我|为我|来)?(?:帮忙|协助)?(?:申诉|复核)(?:一下|下)?(?:我的|这笔)?"
+            + "(?:退款(?:申请|审核|被拒问题)?)?" + END);
     private static final Pattern SERVICE_TASK = Pattern.compile(
             "(?:帮我|给我|为我|来)?(?:帮忙|协助)?"
             + "(?:查(?:看|询)?|看看?|核实|核查|处理|解决|咨询|跟进|投诉|审核|取消(?=(?:我的?|这笔|这单)?(?:订单|退款|退货|售后)))"
             + "(?:一下|下)?(?:为什么)?(?:我的?|这笔|这单)?" + ORDER
             + "(?:商品|售后|退货|退换货|换货|退款|运费|物流|快递|包裹|发货|到账){0,3}"
-            + "(?:进度|状态|情况|问题|记录|详情|原因|申请|" + ISSUE_DETAIL + ")?" + END);
+            + "(?:进度|状态|情况|问题|记录|详情|原因|申请|" + ISSUE_DETAIL
+            + "|(?:申请)?(?:为什么)?" + DENIAL + "(?:的?(?:原因|问题))?)?" + END);
 
     static HandoffIntent detect(String question) {
         // Only the matching copy is normalized. Keep the masked original for the desk.
@@ -68,10 +75,14 @@ enum HandoffIntent {
             }
             boolean direct = !request.group("appeal").isEmpty();
             String detail = request.group("detail");
-            boolean withTask = request.group("verb") != null && SERVICE_TASK.matcher(detail).matches()
+            boolean withTask = request.group("verb") != null
+                    && (SERVICE_TASK.matcher(detail).matches() || APPEAL_TASK.matcher(detail).matches())
                     && (direct || !detail.endsWith("吗") || detail.endsWith("可以吗"));
             if (!SHORT_REQUEST.matcher(detail).matches() && !withTask) {
                 continue;
+            }
+            if (i > 0 && CONDITIONAL.matcher(clauses[i - 1]).matches()) {
+                return OTHER;
             }
             if (withdrawn) {
                 return WITHDRAWN;

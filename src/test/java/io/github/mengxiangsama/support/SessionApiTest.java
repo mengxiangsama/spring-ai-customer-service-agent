@@ -25,6 +25,26 @@ class SessionApiTest {
     private final JsonMapper json = JsonMapper.builder().build();
 
     @Test
+    void rejectionFollowUpsStayInTheSameSessionUntilATopicSwitch() throws Exception {
+        try (var a = customer(); var b = customer()) {
+            ask(a, "我还没收到退款");
+            for (String q : java.util.List.of("被拒了", "为什么被拒？", "怎么申诉？", "需要哪些材料？", "还能重新申请吗？")) {
+                var reply = ask(a, q);
+                assertThat(reply.path("status").asString()).isEqualTo("INSUFFICIENT_EVIDENCE");
+                assertThat(reply.path("rewrittenQuery").asString()).contains("退款", "被拒", q);
+                assertThat(reply.path("sources").size()).isZero();
+                assertThat(reply.path("answer").asString()).contains("人工").doesNotContain("工作日", "已提交");
+            }
+            assertThat(ask(b, "怎么申诉？").path("rewrittenQuery").asString()).doesNotContain("退款", "被拒");
+            assertThat(ask(a, "鞋子不合脚怎么退？").at("/sources/0/source").asString()).isEqualTo("returns.md");
+            assertThat(ask(a, "怎么申诉？").path("rewrittenQuery").asString()).doesNotContain("退款", "被拒");
+            ask(a, "退款被拒了");
+            call(a, "session/reset", Map.of(), 200);
+            assertThat(ask(a, "需要哪些材料？").path("rewrittenQuery").asString()).doesNotContain("退款", "被拒");
+        }
+    }
+
+    @Test
     void reviewWaitIsScopedToTheCurrentRefundConversation() throws Exception {
         try (var a = customer(); var b = customer()) {
             ask(a, "退款多久到账？");

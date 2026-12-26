@@ -117,7 +117,10 @@ class ConversationTest {
             "转人工处理退款需要哪些资料？", "退款一直没到账不用帮我转人工",
             "请转人工，算了暂时不要了", "请帮我转人工查一下退款进度，暂时先不用了",
             "订单取消后需要找人工审核退款吗？", "请问转人工查一下退款进度吗？",
-            "找人工审核退款吗？", "请帮我转人工查退款进度，我先不转了", "转人工取消", "转人工，取消"})
+            "找人工审核退款吗？", "请帮我转人工查退款进度，我先不转了", "转人工取消", "转人工，取消",
+            "退款被拒了，怎么转人工申诉？", "退款被拒，不要转人工，怎么申诉？", "请转人工帮我申诉退款，算了不用了",
+            "需要转人工申诉退款吗？", "人工客服能帮我申诉吗？", "如果退款被拒请帮我转人工",
+            "如果退款被拒，请转人工申诉退款", "退款被拒了，找人工复核退款申请吗？", "怎么申诉退款？"})
     void ordinaryQuestionsAndRefusalsDoNotOpenATicket(String text) {
         router.release.countDown();
         assertThat(send("one", text).join().status()).isEqualTo("ANSWERED");
@@ -127,7 +130,8 @@ class ConversationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"转人工查退款进度要多久？", "转人工核实订单号 DEMO-1002 的退款进度要收费吗？",
-            "请问转人工查退款进度，收费吗？", "转人工查退款进度，要等多久？"})
+            "请问转人工查退款进度，收费吗？", "转人工查退款进度，要等多久？",
+            "转人工申诉退款要等多久？", "转人工查退款被拒原因，收费吗？"})
     void serviceQuestionsAvoidBothTheQueueAndUnrelatedPolicies(String text) {
         router.release.countDown();
         assertThat(send("one", text).join().status()).isEqualTo("INSUFFICIENT_EVIDENCE");
@@ -150,7 +154,11 @@ class ConversationTest {
             "请转人工帮我查下这笔订单的退款进度", "帮我转人工看看我的退款为什么没到账",
             "麻烦转人工客服帮我查一下为什么物流没更新", "请转人工核实退款未到账的原因",
             "请找人工客服处理退款申请", "帮我转人工取消订单", "请帮我转人工审核退款",
-            "可以帮我转人工核实退款状态吗？", "请帮我转人工查退款进度，要等多久？", "转人工，退款还要多久？"})
+            "可以帮我转人工核实退款状态吗？", "请帮我转人工查退款进度，要等多久？", "转人工，退款还要多久？",
+            "请转人工帮我申诉退款", "我的退款被拒了请帮我转人工", "退款申请被驳回了麻烦帮我转真人客服",
+            "退款审核未通过，转人工查一下退款被拒的原因", "请帮我转人工复核退款申请", "转人工帮我申诉",
+            "退款申请被拒，帮我转人工处理退款被拒的问题", "请转人工核实退款为什么被拒",
+            "请帮我转人工查一下订单号 DEMO-1002 的退款申请被拒原因"})
     void directRequestsBypassTheRobot(String text) {
         router.release.countDown();
         assertThat(send("one", text).join().status()).isEqualTo("HANDOFF_REQUESTED");

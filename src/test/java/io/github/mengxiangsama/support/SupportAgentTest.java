@@ -244,6 +244,27 @@ class SupportAgentTest {
     }
 
     @Test
+    void denyingARejectionCannotSeedARejectedRefundFollowUp() {
+        for (String question : List.of("退款申请没有被驳回", "退款没有被拒，审核还没结束", "退款并未被拒绝")) {
+            var reply = agent.ask(question);
+            assertThat(reply.answer()).doesNotContain("退款被拒", "重新申请", "申诉");
+            var next = agent.ask("怎么申诉？", reply.standaloneQuestion());
+            assertThat(next.standaloneQuestion()).isEqualTo("怎么申诉？");
+        }
+    }
+
+    @Test
+    void anAppealWithoutARejectionDoesNotInventTheDecision() {
+        var appeal = agent.ask("怎么申诉退款？");
+        assertThat(appeal.answer()).contains("申诉", "人工").doesNotContain("被拒", "已提交");
+        var follow = agent.ask("需要提供什么凭证？", appeal.standaloneQuestion());
+        assertThat(follow.rewrittenQuery()).contains("退款申诉", "凭证").doesNotContain("被拒");
+        assertThat(follow.sources()).isEmpty();
+        var logistics = agent.ask("为什么包裹没更新？", "退款被拒了");
+        assertThat(logistics.standaloneQuestion()).isEqualTo("为什么包裹没更新？");
+    }
+
+    @Test
     void aPendingReviewStaysPendingAcrossDurationAndUnitCorrections() {
         var pending = agent.ask("退款还没有审核通过，多久到账？");
         assertThat(pending.answer()).contains("审核需要多久").doesNotContain("仅凭审核通过");

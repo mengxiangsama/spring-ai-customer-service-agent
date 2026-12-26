@@ -101,6 +101,39 @@ class OpenAiIntegrationTest {
     }
 
     @Test
+    void rewritingAnAppealAsPaymentTimingCannotIntroduceAnEstimate(@LocalServerPort int port) throws Exception {
+        String question = "银行卡退款被拒后怎么申诉？";
+        var result = ask(port, question);
+        assertThat(calls).satisfiesExactly(
+                rewrite -> assertThat(rewrite).contains(question),
+                embedding -> assertThat(embedding).isEqualTo(question));
+        assertThat(result.path("status").asString()).isEqualTo("INSUFFICIENT_EVIDENCE");
+        assertThat(result.path("sources").size()).isZero();
+        assertThat(result.path("answer").asString()).contains("申诉", "人工").doesNotContain("工作日", "已提交");
+    }
+
+    @Test
+    void aRefundAppealReachesTheDeskWithoutAnyModelCall(@LocalServerPort int port) throws Exception {
+        try (var client = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build()) {
+            var inquiry = ask(client, port, Map.of("question", "转人工申诉退款要等多久？"));
+            assertThat(inquiry.path("answer").asString()).contains("排队").doesNotContain("工作日");
+            var cancel = ask(client, port, Map.of("question", "请转人工申诉退款，算了不用了"));
+            assertThat(cancel.path("answer").asString()).contains("未转接");
+            String order = "AB" + "4321".repeat(3);
+            var transfer = ask(client, port, Map.of("question", "请转人工查一下订单号" + order + "的退款被拒原因",
+                    "image", TestPhoto.png()));
+            assertThat(transfer.path("status").asString()).isEqualTo("HANDOFF_REQUESTED");
+            assertThat(transfer.path("rewrittenQuery").asString()).isEmpty();
+            var session = call(client, port, "session", null);
+            assertThat(session.toString()).contains("[订单号]的退款被拒原因").doesNotContain(order, "base64");
+            call(client, port, "desk/action", Map.of("action", "ACCEPT", "ticketId", session.path("ticketId").asString()));
+            var follow = ask(client, port, Map.of("question", "怎么申诉？"));
+            assertThat(follow.path("status").asString()).isEqualTo("HUMAN");
+            assertThat(calls).isEmpty();
+        }
+    }
+
+    @Test
     void aHandoffWithDetailsSkipsVisionRewriteRetrievalAndGeneration(@LocalServerPort int port) throws Exception {
         try (var client = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build()) {
             String order = "AB" + "1234".repeat(3);
@@ -401,7 +434,9 @@ class OpenAiIntegrationTest {
         } else if (messages.contains("物流轨迹一天未更新")) {
             content = "快递一天没更新怎么办";
         }
-        if (messages.contains("银行卡退款还在审核中")) {
+        if (messages.contains("银行卡退款被拒后怎么申诉")) {
+            content = "银行卡退款多久到账";
+        } else if (messages.contains("银行卡退款还在审核中")) {
             content = "银行卡退款成功后多久能到账？";
         } else if (messages.contains("银行卡支付通常需要")) {
             content = "银行卡支付通常需要 1 至 3 个工作日。";

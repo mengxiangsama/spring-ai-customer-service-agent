@@ -48,6 +48,33 @@
     "forbidden": ["余额", "银行卡", "1 至 3"]
   },
   {
+    "previous": "退款申请被驳回了",
+    "question": "为什么？",
+    "searchTerms": ["退款", "被拒", "为什么"],
+    "status": "INSUFFICIENT_EVIDENCE",
+    "evidence": {},
+    "required": ["无法确认", "原因", "人工"],
+    "forbidden": ["已过期", "资料不全", "工作日"]
+  },
+  {
+    "previous": "退款被拒了",
+    "question": "怎么申请复核？",
+    "searchTerms": ["退款", "被拒", "申请复核"],
+    "status": "INSUFFICIENT_EVIDENCE",
+    "evidence": {},
+    "required": ["申诉", "人工"],
+    "forbidden": ["已提交", "申请售后", "即时到账"]
+  },
+  {
+    "previous": "退款审核未通过",
+    "question": "能重新申请退款吗？",
+    "searchTerms": ["退款", "被拒", "重新申请"],
+    "status": "INSUFFICIENT_EVIDENCE",
+    "evidence": {},
+    "required": ["重新申请", "人工"],
+    "forbidden": ["可以重新申请", "申请售后", "已为您"]
+  },
+  {
     "question": "退款审核需要多久？",
     "status": "INSUFFICIENT_EVIDENCE",
     "evidence": {},

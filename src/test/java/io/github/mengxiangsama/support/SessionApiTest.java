@@ -262,6 +262,49 @@ class SessionApiTest {
     }
 
     @Test
+    void aMaskedAddressIsNotAnAddressChangeRequest() throws Exception {
+        try (var a = customer()) {
+            String address = "收货地址：虚构市样例路12号，示例小区，三单元，乙室，";
+            var fee = ask(a, address + "退货运费谁承担？");
+            assertThat(fee.path("answer").asString()).contains("运费", "人工").doesNotContain("修改地址");
+            assertThat(fee.path("sources").size()).isZero();
+            var refund = ask(a, address + "怎么退款？");
+            assertThat(refund.path("answer").asString()).contains("订单状态");
+            assertThat(refund.path("rewrittenQuery").asString()).contains("退款").doesNotContain("地址");
+            var changed = ask(a, "请转人工，" + address + "先不转了，怎么退款？");
+            assertThat(changed.path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            assertThat(changed.path("rewrittenQuery").asString()).contains("退款").doesNotContain("地址");
+            var shoes = ask(a, address + "鞋子不合脚怎么退？");
+            assertThat(shoes.at("/sources/0/source").asString()).isEqualTo("returns.md");
+            assertThat(ask(a, "那第八天呢？").path("answer").asString()).contains("超过", "7 天");
+            var snapshot = call(a, "session", null, 200).toString();
+            assertThat(snapshot).contains("[地址]", "鞋子不合脚").doesNotContain("样例路", "示例小区", "三单元", "乙室");
+        }
+    }
+
+    @Test
+    void addressFragmentsNeverBecomeCommandsOrUnmaskedNotes() throws Exception {
+        try (var a = customer()) {
+            String address = "地址是虚构市样例路12号，";
+            var onlyAddress = ask(a, address + "三单元，甲室");
+            assertThat(onlyAddress.path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            assertThat(onlyAddress.path("sources").size()).isZero();
+            assertThat(onlyAddress.path("rewrittenQuery").asString()).isEmpty();
+            var change = ask(a, address + "怎么改收货地址？");
+            assertThat(change.at("/sources/0/source").asString()).isEqualTo("address.md");
+            for (String text : java.util.List.of("人工客服大厦，转人工路，甲单元", "转人工，先别转了",
+                    "如果退款被拒，请转人工申诉退款", "先不要转人工", "请转人工，别转人工了")) {
+                var reply = ask(a, address + text);
+                assertThat(reply.path("status").asString()).isNotEqualTo("HANDOFF_REQUESTED");
+                assertThat(reply.toString()).doesNotContain("大厦", "转人工路", "甲单元", "样例路");
+            }
+            var retry = Map.of("messageId", "handoff", "question", address + "请转人工");
+            assertThat(call(a, "ask", retry, 200).path("status").asString()).isEqualTo("HANDOFF_REQUESTED");
+            call(a, "ask", Map.of("messageId", "handoff", "question", address + "不用转人工"), 409);
+        }
+    }
+
+    @Test
     void realIdentifiersAreMaskedAndDemoOrdersAreReadOnly() throws Exception {
         try (var a = customer()) {
             String contact = "1" + "00".repeat(5);

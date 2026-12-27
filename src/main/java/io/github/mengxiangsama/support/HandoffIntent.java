@@ -47,6 +47,19 @@ enum HandoffIntent {
             + "(?:进度|状态|情况|问题|记录|详情|原因|申请|" + ISSUE_DETAIL
             + "|(?:申请)?(?:为什么)?" + DENIAL + "(?:的?(?:原因|问题))?)?" + END);
 
+    // Only complete, known phrases can survive inside a masked address. REFUSAL is
+    // intentionally broader, so never copy the arbitrary text it can match.
+    static String safeClause(String clause) {
+        if (CLAUSE.matcher(clause).find()) {
+            return "";
+        }
+        if (WITHDRAW.matcher(clause).matches() || CONDITIONAL.matcher(clause).matches()
+                || SERVICE_QUESTION.matcher(clause).matches() || detect(clause) != OTHER) {
+            return clause;
+        }
+        return REFUSAL.matcher(clause).find() ? "不转人工" : "";
+    }
+
     static HandoffIntent detect(String question) {
         // Only the matching copy is normalized. Keep the masked original for the desk.
         String[] clauses = CLAUSE.split(question.replaceAll("\\h+", ""));

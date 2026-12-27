@@ -113,6 +113,36 @@ class OpenAiIntegrationTest {
     }
 
     @Test
+    void onlyTheRefundQuestionSurvivesAMultipartAddress(@LocalServerPort int port) throws Exception {
+        String question = "银行卡退款多久到账？";
+        var result = ask(port, "收货地址：虚构市样例路12号，示例小区，三单元，乙室，" + question);
+        assertThat(calls).hasSize(3).allSatisfy(payload -> assertThat(payload)
+                .doesNotContain("样例路", "示例小区", "三单元", "乙室", "[地址]"));
+        assertThat(calls.get(1)).isEqualTo(question);
+        assertThat(result.at("/sources/0/source").asString()).isEqualTo("refund.md");
+        assertThat(result.path("answer").asString()).contains("1 至 3 个工作日").doesNotContain("修改地址");
+    }
+
+    @Test
+    void addressMaskingKeepsTheLastHandoffDecisionWithoutCallingModels(@LocalServerPort int port) throws Exception {
+        try (var client = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build()) {
+            String address = "地址是虚构市样例路12号，三单元，示例房间";
+            var cancel = ask(client, port, Map.of("question", "请转人工，" + address + "，算了不用了"));
+            assertThat(cancel.path("answer").asString()).contains("未转接");
+            var inquiry = ask(client, port, Map.of("question", address + "，转人工查退款进度，要等多久？"));
+            assertThat(inquiry.path("answer").asString()).contains("排队");
+            var transfer = ask(client, port, Map.of("question", address + "，请转人工帮我申诉退款", "image", TestPhoto.png()));
+            assertThat(transfer.path("status").asString()).isEqualTo("HANDOFF_REQUESTED");
+            assertThat(transfer.path("question").asString()).isEqualTo("[地址]，请转人工帮我申诉退款");
+            var session = call(client, port, "session", null);
+            assertThat(session.toString()).doesNotContain("样例路", "三单元", "示例房间", "base64");
+            call(client, port, "desk/action", Map.of("action", "ACCEPT", "ticketId", session.path("ticketId").asString()));
+            assertThat(ask(client, port, Map.of("question", "怎么退款？")).path("status").asString()).isEqualTo("HUMAN");
+            assertThat(calls).isEmpty();
+        }
+    }
+
+    @Test
     void aRefundAppealReachesTheDeskWithoutAnyModelCall(@LocalServerPort int port) throws Exception {
         try (var client = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build()) {
             var inquiry = ask(client, port, Map.of("question", "转人工申诉退款要等多久？"));

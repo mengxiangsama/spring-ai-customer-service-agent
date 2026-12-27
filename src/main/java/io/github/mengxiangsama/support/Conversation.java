@@ -79,7 +79,7 @@ class Conversation {
                 || (image != null && image.length() > 2_796_240)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请检查输入内容");
         }
-        String question = Privacy.mask(text);
+        String question = Privacy.customerMessage(text);
         String fingerprint = fingerprint(question, product, image);
         var saved = receipts.get(id);
         if (saved != null) {

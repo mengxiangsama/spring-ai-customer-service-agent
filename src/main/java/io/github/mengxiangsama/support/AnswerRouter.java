@@ -94,7 +94,13 @@ class AnswerRouter {
         }
         // Only the lookup topic may cross into policy retrieval, never the order ID or tool response.
         String prior = order == null ? previous.policy() : order.refundQuery() ? "退款进度" : "";
-        var policy = agent.ask(text, prior);
+        // A redaction marker alone is not evidence that the customer wants an address change.
+        String policyText = text.replaceAll("(^|[，,；;。！？!?\\s])(?:我的?)?(?:收货|收件)?\\[地址\\][，,；;。！？!?\\s]*", "$1").strip();
+        if (policyText.isBlank()) {
+            return new Result(notice(question, "NEEDS_CLARIFICATION",
+                    "请说明需要办理什么业务，无需发送完整地址。"), Context.EMPTY);
+        }
+        var policy = agent.ask(policyText, prior);
         return new Result(new Reply(policy.mode(), question, policy.status(), Privacy.mask(policy.rewrittenQuery()),
                 Privacy.mask(policy.answer()), policy.sources(), List.of()),
                 new Context(Privacy.mask(policy.standaloneQuestion()), null));

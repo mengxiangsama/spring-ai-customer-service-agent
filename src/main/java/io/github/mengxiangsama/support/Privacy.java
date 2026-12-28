@@ -5,8 +5,14 @@ import java.util.regex.Pattern;
 
 /** Best-effort masking for common Chinese support messages, before persistence and inference. */
 final class Privacy {
+    private static final String CODE_LABEL = "(?:短信|手机|登录|支付)?(?:验证码|校验码|动态码|动态口令|(?i:(?<![a-z])otp(?![a-z])))";
+    // Consume all groups before the generic secret matcher can mask only the first four digits.
+    private static final String CODE_DIGITS = "\\d(?:[\\h\\u200b\\u200c\\u200d\\ufeff\\-－]*+\\d){3,}+";
+    private static final Pattern CODE = Pattern.compile(
+            CODE_LABEL + "[\\s是为:：=]*" + CODE_DIGITS + "[\\w./+\\-=]*"
+            + "|(?<![a-zA-Z0-9_])" + CODE_DIGITS + "\\h*是\\h*(?:我的)?" + CODE_LABEL);
     private static final Pattern SECRET = Pattern.compile(
-            "(?i)(?:验证码|密码|口令|支付密码|api[ _-]?key|token)[\\s是为:：=]*[\\w./+\\-=]{4,}");
+            "(?i)(?:" + CODE_LABEL + "|密码|口令|支付密码|api[ _-]?key|token)[\\s是为:：=]*[\\w./+\\-=]{4,}");
     private static final Pattern EMAIL = Pattern.compile("[\\w.+'-]+@[\\w.-]+\\.[a-zA-Z]{2,}");
     private static final Pattern ORDER = Pattern.compile(
             "(?i)(?:订单(?:号|编号)?|运单号|快递单号|单号|交易号)[\\s是为:：#=]*(?!DEMO-\\d{4}(?![a-z0-9]))(?=[a-z\\d-]*\\d)[a-z\\d-]{6,}");
@@ -47,11 +53,21 @@ final class Privacy {
         return mask(value, true);
     }
 
+    // Keep the marker in the transcript. Drop standalone secret clauses only for routing.
+    static String requestText(String masked) {
+        if (!masked.contains("[私密信息]")) {
+            return masked;
+        }
+        return masked.replaceAll("(?<![^，,；;。！？!?\\r\\n])\\h*(?:我的)?\\[私密信息\\]\\h*(?=[，,；;。！？!?\\r\\n]|$)", "")
+                .replaceAll("^[，,；;。！？!?\\s]+|[，,；;\\s]+$", "").strip();
+    }
+
     private static String mask(String value, boolean keepRequests) {
         StringBuilder normalized = new StringBuilder();
         value.strip().codePoints().forEach(c -> normalized.appendCodePoint(
                 c >= '０' && c <= '９' ? c - '０' + '0' : c));
         String text = normalized.toString();
+        text = CODE.matcher(text).replaceAll("[私密信息]");
         text = SECRET.matcher(text).replaceAll("[私密信息]");
         text = EMAIL.matcher(text).replaceAll("[邮箱]");
         text = ORDER.matcher(text).replaceAll("[订单号]");

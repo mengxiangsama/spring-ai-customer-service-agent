@@ -262,6 +262,24 @@ class SessionApiTest {
     }
 
     @Test
+    void codesDoNotBreakReceiptOrPaymentFollowUps() throws Exception {
+        try (var a = customer()) {
+            ask(a, "鞋子不合脚怎么退？");
+            var follow = ask(a, "验证码 9 8 7 6 5 4，那第八天呢？");
+            assertThat(follow.path("question").asString()).isEqualTo("[私密信息]，那第八天呢？");
+            assertThat(follow.path("answer").asString()).contains("第 8 天", "超过", "人工");
+            assertThat(follow.at("/sources/0/source").asString()).isEqualTo("returns.md");
+            ask(a, "退款多久到账？");
+            var bank = ask(a, "银行卡付的，校验码：９８７　６５４");
+            assertThat(bank.path("answer").asString()).contains("1 至 3 个工作日").doesNotContain("余额");
+            assertThat(bank.path("rewrittenQuery").asString()).doesNotContain("987", "654", "私密信息");
+            var cancel = ask(a, "请转人工，验证码 98 76 54，先不转了");
+            assertThat(cancel.path("answer").asString()).contains("未转接");
+            assertThat(call(a, "session", null, 200).toString()).doesNotContain("987　654", "98 76 54", "9 8 7");
+        }
+    }
+
+    @Test
     void aMaskedAddressIsNotAnAddressChangeRequest() throws Exception {
         try (var a = customer()) {
             String address = "收货地址：虚构市样例路12号，示例小区，三单元，乙室，";

@@ -55,7 +55,11 @@ class AnswerRouter {
     }
 
     Result answer(String question, Context previous, String productId, String image) {
-        String text = question;
+        String text = Privacy.requestText(question);
+        if (text.isBlank() && !question.isBlank()) {
+            return new Result(notice(question, "NEEDS_CLARIFICATION",
+                    "请勿发送验证码、密码等私密信息。请直接说明需要办理的业务。"), Context.EMPTY);
+        }
         if (image != null) {
             String hint = photos.classify(image);
             if (hint.isBlank() && (question.isBlank() || question.matches(".*(看图|照片|如图|图片|看看|这个|这样).*"))) {
@@ -64,7 +68,7 @@ class AnswerRouter {
                         help + "请用文字补充商品和遇到的问题，例如“杯子破损，如何申请售后？”"),
                         previous.order() == null && previous.product() == null ? previous : Context.EMPTY);
             }
-            text = hint + question;
+            text = hint + text;
         }
         // Reuse only the ID verified by the local tool, then re-check ownership on every lookup.
         var order = previous.order();

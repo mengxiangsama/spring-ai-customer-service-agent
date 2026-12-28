@@ -417,6 +417,32 @@ class OpenAiIntegrationTest {
     }
 
     @Test
+    void separatedCodesStayOutOfEveryModelRequestAndTheDesk(@LocalServerPort int port) throws Exception {
+        try (var client = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build()) {
+            String code = "98 76 54";
+            String question = "银行卡退款多久到账？";
+            var only = ask(client, port, Map.of("question", "短信验证码是 " + code));
+            assertThat(only.path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            assertThat(only.path("answer").asString()).contains("验证码");
+            var mine = ask(client, port, Map.of("question", "我的短信验证码是 " + code));
+            assertThat(mine.path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            assertThat(calls).isEmpty();
+            var result = ask(client, port, Map.of("question", "校验码：" + code + "，" + question));
+            assertThat(calls).hasSize(3).allSatisfy(payload ->
+                    assertThat(payload).doesNotContain(code, "987654", "校验码", "[私密信息]"));
+            assertThat(calls.get(1)).isEqualTo(question);
+            assertThat(result.at("/sources/0/source").asString()).isEqualTo("refund.md");
+            calls.clear();
+            var handoff = ask(client, port, Map.of("question", "验证码 " + code + "，请转人工"));
+            assertThat(handoff.path("status").asString()).isEqualTo("HANDOFF_REQUESTED");
+            ask(client, port, Map.of("question", "动态码为 98-76-54"));
+            var desk = call(client, port, "desk", null);
+            assertThat(desk.toString()).contains("[私密信息]").doesNotContain(code, "98-76-54", "987654");
+            assertThat(calls).isEmpty();
+        }
+    }
+
+    @Test
     void masksContactDetailsBeforeRewriteEmbeddingAndGeneration(@LocalServerPort int port) throws Exception {
         String phone = "1" + "00".repeat(5);
         String order = "AB" + "1234".repeat(3);

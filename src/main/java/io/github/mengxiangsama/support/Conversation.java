@@ -89,7 +89,7 @@ class Conversation {
             return state == State.BOT ? saved.future() : CompletableFuture.completedFuture(stateNotice(question));
         }
 
-        var intent = state == State.BOT ? HandoffIntent.detect(question) : HandoffIntent.OTHER;
+        var intent = state == State.BOT ? HandoffIntent.detect(Privacy.requestText(question)) : HandoffIntent.OTHER;
         boolean handoff = intent == HandoffIntent.TRANSFER;
         if (!handoff && state == State.BOT && queue.size() >= MAX_PENDING) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);

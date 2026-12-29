@@ -417,6 +417,28 @@ class OpenAiIntegrationTest {
     }
 
     @Test
+    void contactDetailsDoNotTriggerCallsOrEnterTheNextRetrieval(@LocalServerPort int port) throws Exception {
+        try (var client = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build()) {
+            String contact = "电话000 0000 0000，邮箱guest@example.invalid";
+            var only = ask(client, port, Map.of("question", contact));
+            assertThat(only.path("answer").asString()).contains("无需", "联系方式");
+            assertThat(calls).isEmpty();
+            String question = "银行卡退款多久到账？";
+            var result = ask(client, port, Map.of("question", contact + "，" + question));
+            assertThat(result.path("question").asString()).contains("[号码]", "[邮箱]");
+            assertThat(result.at("/sources/0/source").asString()).isEqualTo("refund.md");
+            assertThat(calls).hasSize(3).allSatisfy(payload -> assertThat(payload)
+                    .doesNotContain("000 0000", "guest@", "[号码]", "[邮箱]"));
+            assertThat(calls.get(1)).isEqualTo(question);
+            calls.clear();
+            var transfer = ask(client, port, Map.of("question", contact + "，请转人工"));
+            assertThat(transfer.path("status").asString()).isEqualTo("HANDOFF_REQUESTED");
+            assertThat(call(client, port, "desk", null).toString()).doesNotContain("guest@", "000 0000");
+            assertThat(calls).isEmpty();
+        }
+    }
+
+    @Test
     void separatedCodesStayOutOfEveryModelRequestAndTheDesk(@LocalServerPort int port) throws Exception {
         try (var client = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build()) {
             String code = "98 76 54";

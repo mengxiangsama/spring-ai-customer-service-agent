@@ -27,6 +27,10 @@ class AnswerRouter {
                    ProductQuery product) {
         static final Context EMPTY = new Context("", null);
 
+        Context policyOnly() {
+            return order == null && product == null ? this : EMPTY;
+        }
+
         Context(String policy, CommerceService.VerifiedOrder order) {
             this(policy, order, "", null);
         }
@@ -58,7 +62,7 @@ class AnswerRouter {
         String text = Privacy.requestText(question);
         if (text.isBlank() && !question.isBlank()) {
             return new Result(notice(question, "NEEDS_CLARIFICATION",
-                    "请勿发送验证码、密码等私密信息。请直接说明需要办理的业务。"), Context.EMPTY);
+                    "无需发送联系方式、完整地址或验证码等私密信息。请直接说明业务问题。"), previous.policyOnly());
         }
         if (image != null) {
             String hint = photos.classify(image);
@@ -66,11 +70,19 @@ class AnswerRouter {
                 String help = agent.info().mode().equals("demo") ? "离线演示无法识别图片。" : "图片无法确认商品情况。";
                 return new Result(notice(question, "NEEDS_CLARIFICATION",
                         help + "请用文字补充商品和遇到的问题，例如“杯子破损，如何申请售后？”"),
-                        previous.order() == null && previous.product() == null ? previous : Context.EMPTY);
+                        previous.policyOnly());
             }
             text = hint + text;
         }
         // Reuse only the ID verified by the local tool, then re-check ownership on every lookup.
+        // A masked number may refer to a different order. Never attach the last ID to it.
+        if (previous.order() != null && question.contains("[号码]")) {
+            if (ORDER_FOLLOW_UP.matcher(text).matches()) {
+                return new Result(notice(question, "NEEDS_CLARIFICATION",
+                        "请确认要查询哪笔订单，仅提供演示单号即可，无需发送真实号码。"), Context.EMPTY);
+            }
+            previous = Context.EMPTY;
+        }
         var order = previous.order();
         if (order != null && image == null) {
             String report = TrackingDelay.orderFollowUp(text, previous.pendingInterval());
@@ -98,13 +110,7 @@ class AnswerRouter {
         }
         // Only the lookup topic may cross into policy retrieval, never the order ID or tool response.
         String prior = order == null ? previous.policy() : order.refundQuery() ? "退款进度" : "";
-        // A redaction marker alone is not evidence that the customer wants an address change.
-        String policyText = text.replaceAll("(^|[，,；;。！？!?\\s])(?:我的?)?(?:收货|收件)?\\[地址\\][，,；;。！？!?\\s]*", "$1").strip();
-        if (policyText.isBlank()) {
-            return new Result(notice(question, "NEEDS_CLARIFICATION",
-                    "请说明需要办理什么业务，无需发送完整地址。"), Context.EMPTY);
-        }
-        var policy = agent.ask(policyText, prior);
+        var policy = agent.ask(text, prior);
         return new Result(new Reply(policy.mode(), question, policy.status(), Privacy.mask(policy.rewrittenQuery()),
                 Privacy.mask(policy.answer()), policy.sources(), List.of()),
                 new Context(Privacy.mask(policy.standaloneQuestion()), null));

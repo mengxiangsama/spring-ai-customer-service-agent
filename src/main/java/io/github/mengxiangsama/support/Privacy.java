@@ -53,12 +53,22 @@ final class Privacy {
         return mask(value, true);
     }
 
-    // Keep the marker in the transcript. Drop standalone secret clauses only for routing.
+    // Strip only complete privacy clauses. Never remove a labelled order reference or
+    // turn a business question such as “怎么改手机号” into a contact-only message.
+    private static final String SEPARATORS = "，,；;。！？!?\\r\\n";
+    private static final String PRIVATE_FIELD = "(?:我的?)?(?:"
+            + "\\[私密信息\\]|(?:收货|收件)?\\[地址\\]"
+            + "|(?:(?:联系电话|电话号码|电话|手机号码?|手机|联系方式)[\\h是为:：=]*)?\\[号码\\]"
+            + "|(?:(?:电子邮箱|邮箱|邮件地址|联系方式|(?i:e-?mail))[\\h是为:：=]*)?\\[邮箱\\])";
+    private static final Pattern PRIVATE_CLAUSE = Pattern.compile(
+            "(?<![^" + SEPARATORS + "])\\h*(?:" + PRIVATE_FIELD + "\\h*)++(?=[" + SEPARATORS + "]|$)");
+
     static String requestText(String masked) {
-        if (!masked.contains("[私密信息]")) {
+        var clauses = PRIVATE_CLAUSE.matcher(masked);
+        if (!clauses.find()) {
             return masked;
         }
-        return masked.replaceAll("(?<![^，,；;。！？!?\\r\\n])\\h*(?:我的)?\\[私密信息\\]\\h*(?=[，,；;。！？!?\\r\\n]|$)", "")
+        return clauses.replaceAll("")
                 .replaceAll("^[，,；;。！？!?\\s]+|[，,；;\\s]+$", "").strip();
     }
 

@@ -6,6 +6,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class PrivacyTest {
     @ParameterizedTest
+    @ValueSource(strings = {"电话 [号码] 邮箱 [邮箱]", "我的电子邮箱为 [邮箱]；手机号：[号码]",
+            "收件[地址]，[私密信息]", "[私密信息]，联系方式：[号码]"})
+    void stripsOnlyWholePrivateClauses(String text) {
+        assertThat(Privacy.requestText(text)).isEmpty();
+        assertThat(Privacy.requestText(text + "，那第八天呢？")).isEqualTo("那第八天呢？");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"订单号[号码]", "手机号怎么改？", "更换邮箱[邮箱]", "商品编号[号码]", "改收件[地址]"})
+    void keepsTheBusinessPurposeOfAnIdentifier(String text) {
+        assertThat(Privacy.requestText(text)).isEqualTo(text);
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"短信验证码是 98 76 54", "校验码：９８７　６５４", "动态码为 98-76-54",
             "验证码 9876 54", "验证码 98\u200b76\u200b54", "OTP: 987 654", "987 654 是我的验证码",
             "验证码：9 8 7 6", "动态口令 98 76 54", "验证码：987654", "验证码 A98765", "验证码 9876AB",

@@ -262,6 +262,69 @@ class SessionApiTest {
     }
 
     @Test
+    void privacyNoticesPreserveOnlyTheCurrentSessionsPolicyQuestion() throws Exception {
+        try (var a = customer(); var b = customer()) {
+            ask(a, "鞋子不合脚怎么退？");
+            ask(b, "怎么退款？");
+            for (String message : java.util.List.of("验证码 98 76 54", "地址是虚构市样例路12号",
+                    "电话000 0000 0000，邮箱guest@example.invalid")) {
+                var reply = ask(a, message);
+                assertThat(reply.path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+                assertThat(reply.path("rewrittenQuery").asString()).isEmpty();
+                assertThat(reply.path("sources").size()).isZero();
+            }
+            var later = ask(a, "那第八天呢？");
+            assertThat(later.path("answer").asString()).contains("第 8 天", "超过", "人工");
+            assertThat(later.at("/sources/0/source").asString()).isEqualTo("returns.md");
+            ask(b, "邮箱：guest@example.invalid");
+            assertThat(ask(b, "已发货但未签收").path("answer").asString()).contains("签收前", "人工");
+            call(a, "session/reset", Map.of(), 200);
+            assertThat(ask(a, "那第八天呢？").path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+        }
+    }
+
+    @Test
+    void contactOnlyMessagesClearVerifiedOrderAndProductReferences() throws Exception {
+        try (var c = customer()) {
+            assertThat(ask(c, "查一下 DEMO-1001 的物流").path("answer").asString()).contains("运输中");
+            ask(c, "手机号：000 0000 0000");
+            assertThat(ask(c, "那退款呢？").path("answer").asString()).doesNotContain("未申请退款");
+            ask(c, "山行徒步鞋有现货吗？");
+            ask(c, "邮箱：guest@example.invalid");
+            assertThat(ask(c, "42码有货吗？").path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+        }
+    }
+
+    @Test
+    void aMaskedNumberCannotSilentlySelectThePreviousOrder() throws Exception {
+        try (var c = customer()) {
+            ask(c, "DEMO-1001 物流");
+            var next = ask(c, "000 0000 0000，那退款呢？");
+            assertThat(next.path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            assertThat(next.path("answer").asString()).contains("演示单号").doesNotContain("未申请退款");
+            assertThat(ask(c, "那退款呢？").path("answer").asString()).doesNotContain("未申请退款");
+            var explicit = ask(c, "电话000 0000 0000，查 DEMO-1002 的退款进度");
+            assertThat(explicit.path("answer").asString()).contains("审核中");
+            ask(c, "查物流 DEMO-1001 24小时没更新");
+            var delay = ask(c, "000 0000 0000，已经49小时了");
+            assertThat(delay.path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            assertThat(delay.path("answer").asString()).doesNotContain("运输中", "已经超过");
+        }
+    }
+
+    @Test
+    void aPhoneNumberCannotReplaceThePostageQuestion() throws Exception {
+        try (var c = customer()) {
+            ask(c, "退货运费谁承担？");
+            ask(c, "手机号码是000 0000 0000");
+            var reason = ask(c, "鞋子不合脚，联系方式：000 0000 0000");
+            assertThat(reason.path("rewrittenQuery").asString()).contains("鞋子不合脚", "运费").doesNotContain("[号码]");
+            assertThat(reason.path("answer").asString()).contains("运费", "人工").doesNotContain("申请售后");
+            assertThat(reason.path("sources").size()).isZero();
+        }
+    }
+
+    @Test
     void codesDoNotBreakReceiptOrPaymentFollowUps() throws Exception {
         try (var a = customer()) {
             ask(a, "鞋子不合脚怎么退？");

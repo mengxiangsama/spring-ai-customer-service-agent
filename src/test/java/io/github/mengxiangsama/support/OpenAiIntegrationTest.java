@@ -24,6 +24,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.annotation.DirtiesContext;
@@ -416,10 +417,11 @@ class OpenAiIntegrationTest {
         assertThat(result.path("answer").asString()).contains("若超过", "人工客服核查").doesNotContain("已经到账");
     }
 
-    @Test
-    void contactDetailsDoNotTriggerCallsOrEnterTheNextRetrieval(@LocalServerPort int port) throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"000 0000 0000", "０００－００００－００００", "000　0000　0000"})
+    void contactDetailsDoNotTriggerCallsOrEnterTheNextRetrieval(String phone, @LocalServerPort int port) throws Exception {
         try (var client = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build()) {
-            String contact = "电话000 0000 0000，邮箱guest@example.invalid";
+            String contact = "电话" + phone + "，邮箱guest@example.invalid";
             var only = ask(client, port, Map.of("question", contact));
             assertThat(only.path("answer").asString()).contains("无需", "联系方式");
             assertThat(calls).isEmpty();
@@ -428,12 +430,12 @@ class OpenAiIntegrationTest {
             assertThat(result.path("question").asString()).contains("[号码]", "[邮箱]");
             assertThat(result.at("/sources/0/source").asString()).isEqualTo("refund.md");
             assertThat(calls).hasSize(3).allSatisfy(payload -> assertThat(payload)
-                    .doesNotContain("000 0000", "guest@", "[号码]", "[邮箱]"));
+                    .doesNotContain("000 0000", "000－", "000　", "guest@", "[号码]", "[邮箱]"));
             assertThat(calls.get(1)).isEqualTo(question);
             calls.clear();
             var transfer = ask(client, port, Map.of("question", contact + "，请转人工"));
             assertThat(transfer.path("status").asString()).isEqualTo("HANDOFF_REQUESTED");
-            assertThat(call(client, port, "desk", null).toString()).doesNotContain("guest@", "000 0000");
+            assertThat(call(client, port, "desk", null).toString()).doesNotContain("guest@", "000 0000", "000－", "000　");
             assertThat(calls).isEmpty();
         }
     }

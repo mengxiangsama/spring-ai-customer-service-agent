@@ -1,10 +1,27 @@
 package io.github.mengxiangsama.support;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class PrivacyTest {
+    @Test
+    void keepsProductSizeAfterPhone() {
+        assertThat(Privacy.mask("000－0000－0000 XL 怎么换？")).isEqualTo("[号码] XL 怎么换？");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"０００－００００－００００", "000　0000　0000", "000  0000  0000",
+            "000·0000·0000", "000‐0000‑0000", "000\u200b0000\u200d0000", "00000000－000",
+            "+86 000－0000－0000", "000 0000X"})
+    void masksGroupedNumbersWithoutLosingTheFollowUp(String number) {
+        assertThat(Privacy.mask(number)).isEqualTo("[号码]");
+        String masked = Privacy.customerMessage("手机号：" + number + "，那第八天呢？");
+        assertThat(masked).isEqualTo("手机号：[号码]，那第八天呢？");
+        assertThat(Privacy.requestText(masked)).isEqualTo("那第八天呢？");
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"电话 [号码] 邮箱 [邮箱]", "我的电子邮箱为 [邮箱]；手机号：[号码]",
             "收件[地址]，[私密信息]", "[私密信息]，联系方式：[号码]"})
@@ -31,7 +48,8 @@ class PrivacyTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"验证码多久有效？", "退款等了 4 个工作日", "DEMO-1002 退款进度",
-            "鞋子从42码换成41码", "第八天还能退吗？", "验证码有效期是 5 分钟", "订单金额 1234 元", "hotpot1234"})
+            "鞋子从42码换成41码", "第八天还能退吗？", "验证码有效期是 5 分钟", "订单金额 1234 元", "hotpot1234",
+            "123 4567", "42 码，7 天", "退款 1234.5678 元"})
     void unrelatedNumbersAreNotCodes(String input) {
         assertThat(Privacy.customerMessage(input)).isEqualTo(input);
     }

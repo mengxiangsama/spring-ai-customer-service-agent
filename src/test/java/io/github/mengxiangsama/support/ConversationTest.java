@@ -113,19 +113,38 @@ class ConversationTest {
             "我要转人工，先不转了", "请转人工，暂时不用了", "转人工，取消转接吧",
             "请帮我转人工查退款进度，还是不转了", "不要转人工查退款进度",
             "需要转人工查一下退款进度吗？", "人工客服查询物流要多久？",
-            "怎么转人工查退款进度？", "我已经找人工客服处理订单问题了", "如果退款没到账请帮我转人工",
+            "怎么转人工查退款进度？", "我已经找人工客服处理订单问题了",
             "转人工处理退款需要哪些资料？", "退款一直没到账不用帮我转人工",
             "请转人工，算了暂时不要了", "请帮我转人工查一下退款进度，暂时先不用了",
             "订单取消后需要找人工审核退款吗？", "请问转人工查一下退款进度吗？",
             "找人工审核退款吗？", "请帮我转人工查退款进度，我先不转了", "转人工取消", "转人工，取消",
             "退款被拒了，怎么转人工申诉？", "退款被拒，不要转人工，怎么申诉？", "请转人工帮我申诉退款，算了不用了",
-            "需要转人工申诉退款吗？", "人工客服能帮我申诉吗？", "如果退款被拒请帮我转人工",
-            "如果退款被拒，请转人工申诉退款", "退款被拒了，找人工复核退款申请吗？", "怎么申诉退款？"})
+            "需要转人工申诉退款吗？", "人工客服能帮我申诉吗？",
+            "退款被拒了，找人工复核退款申请吗？", "怎么申诉退款？"})
     void ordinaryQuestionsAndRefusalsDoNotOpenATicket(String text) {
         router.release.countDown();
         assertThat(send("one", text).join().status()).isEqualTo("ANSWERED");
         assertThat(chat.snapshot().state()).isEqualTo(Conversation.State.BOT);
         assertThat(chat.stats().handoffs()).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"如果退款没到账请帮我转人工", "如果退款没到账，请帮我转人工",
+            "如果退款被拒请帮我转人工", "如果退款被拒，请转人工申诉退款",
+            "假如物流一直没更新，转人工查物流", "万一还没收到货，请转人工",
+            "要是退款未到账的话，就请转人工", "如果退款没到账，电话000 0000 0000，请转人工",
+            "地址是虚构市样例路1号，如果物流没更新，请转人工", "如果明天还没发货，帮我转人工",
+            "如果超过三天还没到账，请转人工", "如果退款3个工作日后还没到账请转人工",
+            "如果无法解决这个问题，麻烦转人工"})
+    void conditionalTransferNeedsAnExplicitDecision(String text) {
+        router.release.countDown();
+        var reply = send("one", text).join();
+        assertThat(reply.status()).isEqualTo("NEEDS_CLARIFICATION");
+        assertThat(reply.answer()).contains("未转接", "现在", "转人工");
+        assertThat(reply.sources()).isEmpty();
+        assertThat(chat.snapshot().state()).isEqualTo(Conversation.State.BOT);
+        assertThat(chat.stats().handoffs()).isZero();
+        assertThat(router.calls).isEmpty();
     }
 
     @ParameterizedTest

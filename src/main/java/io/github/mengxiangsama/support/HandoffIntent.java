@@ -4,7 +4,7 @@ import java.util.regex.Pattern;
 
 /** Decide locally, before an order lookup, image classification or model call. */
 enum HandoffIntent {
-    OTHER, TRANSFER, WITHDRAWN, SERVICE_INFO;
+    OTHER, TRANSFER, CONFIRM_TRANSFER, WITHDRAWN, SERVICE_INFO;
 
     private static final Pattern CLAUSE = Pattern.compile("[，,。！？!?；;\\r\\n]+");
     private static final Pattern REFUSAL = Pattern.compile(
@@ -19,7 +19,14 @@ enum HandoffIntent {
     // Some customers omit the comma between a problem and a direct request.
     private static final String DENIAL = "(?:被拒绝?|被?驳回|审核未通过|审核没通过|审核失败)";
     private static final String REFUND_DENIAL = "(?:我的|这笔|这单)?(?:退货)?退款(?:申请|审核)?" + DENIAL + "了?";
-    private static final Pattern CONDITIONAL = Pattern.compile("(?:如果|假如|要是|万一)" + REFUND_DENIAL + "(?:的话)?");
+    private static final String IF = "(?:如果|假如|要是|万一)";
+    private static final Pattern IF_CLAUSE = Pattern.compile(IF + ".+");
+    private static final String WHEN = "(?:明天|后天|到时候|(?:超过|再等)?[0-9一二三四五六七八九十两]{1,3}(?:个?工作日|天|小时)后?)?";
+    // Keep this closed vocabulary: safeClause also uses it inside a masked address.
+    private static final Pattern CONDITIONAL = Pattern.compile(
+            IF + WHEN + "(?:" + REFUND_DENIAL
+            + "|(?:我的|这单|这笔)?(?:退款|订单|快递|物流|包裹|商品)?" + WHEN + "(?:一直|还是|还|仍然|仍)?"
+            + "(?:没|没有|未)(?:到账|收到货?|更新|发货|解决|通过))(?:的话)?");
     private static final Pattern ISSUE = Pattern.compile(
             "^(?:我?不要机器人|" + REFUND_DENIAL + "|(?:我的|这单|这笔)?(?:退款|订单|快递|物流|包裹|鞋子|商品)"
             + "(?:一直|还是|还)?(?:没到账|未到账|没收到|没更新|没发货|破损了?|不合脚(?:怎么退)?))"
@@ -57,12 +64,17 @@ enum HandoffIntent {
                 || SERVICE_QUESTION.matcher(clause).matches() || detect(clause) != OTHER) {
             return clause;
         }
+        // An unknown condition must not disappear and turn the next clause into a command.
+        if (IF_CLAUSE.matcher(clause).matches()) {
+            return "如果[条件]";
+        }
         return REFUSAL.matcher(clause).find() ? "不转人工" : "";
     }
 
     static HandoffIntent detect(String question) {
         // Only the matching copy is normalized. Keep the masked original for the desk.
-        String[] clauses = CLAUSE.split(question.replaceAll("\\h+", ""));
+        String[] clauses = CLAUSE.splitAsStream(question.replaceAll("\\h+", ""))
+                .filter(part -> !part.isEmpty()).toArray(String[]::new);
         boolean withdrawn = false;
         for (int i = clauses.length - 1; i >= 0; i--) {
             String clause = ISSUE.matcher(clauses[i]).replaceFirst("");
@@ -76,6 +88,12 @@ enum HandoffIntent {
             }
             if (REFUSAL.matcher(clause).find()) {
                 return OTHER;
+            }
+            var condition = CONDITIONAL.matcher(clause);
+            boolean inline = condition.lookingAt();
+            boolean conditional = inline || i > 0 && IF_CLAUSE.matcher(clauses[i - 1]).matches();
+            if (conditional) {
+                clause = clause.substring(inline ? condition.end() : 0).replaceFirst("^就", "");
             }
             var suffix = SERVICE_QUESTION.matcher(clause);
             boolean inquiry = suffix.find();
@@ -94,15 +112,15 @@ enum HandoffIntent {
             if (!SHORT_REQUEST.matcher(detail).matches() && !withTask) {
                 continue;
             }
-            if (i > 0 && CONDITIONAL.matcher(clauses[i - 1]).matches()) {
-                return OTHER;
-            }
             if (withdrawn) {
                 return WITHDRAWN;
             }
             // “转人工查退款，要等多久？” asks about the service. “请帮我转人工，要等多久？” also asks to join.
             boolean asksNext = i + 1 < clauses.length && SERVICE_QUESTION.matcher(clauses[i + 1]).matches();
-            return inquiry || !direct && asksNext ? SERVICE_INFO : TRANSFER;
+            if (inquiry || !direct && asksNext) {
+                return SERVICE_INFO;
+            }
+            return conditional ? CONFIRM_TRANSFER : TRANSFER;
         }
         return OTHER;
     }

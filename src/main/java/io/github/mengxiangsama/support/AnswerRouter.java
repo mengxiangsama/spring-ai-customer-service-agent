@@ -48,6 +48,10 @@ class AnswerRouter {
     }
 
     Result route(String question, Context previous, String productId, String image, HandoffIntent intent) {
+        if (intent == HandoffIntent.CONFIRM_TRANSFER) {
+            return new Result(notice(question, "NEEDS_CLARIFICATION",
+                    "目前未转接，也不会自动监测后续进度。需要现在转接吗？如需转接，请回复「转人工」。"), previous.policyOnly());
+        }
         if (intent == HandoffIntent.WITHDRAWN) {
             return new Result(notice(question, "ANSWERED", "本次未转接人工，您可以继续提问。"), Context.EMPTY);
         }

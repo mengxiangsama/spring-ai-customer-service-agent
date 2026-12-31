@@ -144,6 +144,18 @@ class OpenAiIntegrationTest {
     }
 
     @Test
+    void aConditionalTransferWaitsForConfirmationBeforeOpeningATicket(@LocalServerPort int port) throws Exception {
+        try (var client = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build()) {
+            var reply = ask(client, port, Map.of("question", "如果退款没到账，请帮我转人工", "image", TestPhoto.png()));
+            assertThat(reply.path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            assertThat(reply.path("rewrittenQuery").asString()).isEmpty();
+            var transfer = ask(client, port, Map.of("question", "退款没到账，请帮我转人工"));
+            assertThat(transfer.path("status").asString()).isEqualTo("HANDOFF_REQUESTED");
+            assertThat(calls).isEmpty();
+        }
+    }
+
+    @Test
     void aRefundAppealReachesTheDeskWithoutAnyModelCall(@LocalServerPort int port) throws Exception {
         try (var client = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build()) {
             var inquiry = ask(client, port, Map.of("question", "转人工申诉退款要等多久？"));

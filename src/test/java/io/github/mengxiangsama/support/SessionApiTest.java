@@ -379,6 +379,9 @@ class SessionApiTest {
                 assertThat(reply.path("status").asString()).isNotEqualTo("HANDOFF_REQUESTED");
                 assertThat(reply.toString()).doesNotContain("大厦", "转人工路", "甲单元", "样例路");
             }
+            var conditional = ask(a, address + "如果送不到虚构小区甲栋，请转人工");
+            assertThat(conditional.path("status").asString()).isEqualTo("NEEDS_CLARIFICATION");
+            assertThat(conditional.toString()).doesNotContain("虚构小区", "甲栋", "样例路");
             var retry = Map.of("messageId", "handoff", "question", address + "请转人工");
             assertThat(call(a, "ask", retry, 200).path("status").asString()).isEqualTo("HANDOFF_REQUESTED");
             call(a, "ask", Map.of("messageId", "handoff", "question", address + "不用转人工"), 409);
